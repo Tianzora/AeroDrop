@@ -390,10 +390,8 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
     <div className="w-full mx-auto">
       <div
         className={`mx-auto grid max-w-xl items-stretch gap-4 ${
-          inRoomShell
-            ? showInteractionPanel
-              ? 'lg:max-w-4xl lg:grid-cols-[minmax(0,1.4fr)_minmax(320px,1fr)]'
-              : 'lg:max-w-3xl'
+          inRoomShell && showInteractionPanel
+            ? 'lg:max-w-4xl lg:grid-cols-[minmax(0,1.4fr)_minmax(320px,1fr)]'
             : ''
         }`}
       >
@@ -422,7 +420,11 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                 onClick={() => setInteractionOpen((value) => !value)}
                 aria-expanded={interactionOpen}
                 aria-controls="aerodrop-interaction"
-                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors motion-fast hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors motion-fast focus-visible:outline-none focus-visible:ring-2 ${
+                  interactionOpen
+                    ? 'border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100 focus-visible:ring-brand-300'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 focus-visible:ring-slate-300'
+                }`}
               >
                 <MessageCircle size={16} />
                 互动
@@ -1057,15 +1059,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
         </div>
 
         {inRoomShell && showInteractionPanel && (
-          <div id="aerodrop-interaction" className="flex min-w-0 flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => setInteractionOpen(false)}
-              aria-expanded={true}
-              className="self-end rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
-            >
-              收起 ▾
-            </button>
+          <div id="aerodrop-interaction" className="flex h-full min-h-0 min-w-0 flex-col">
             <ChatPanel
               role={chat.role}
               connected={chat.connected}

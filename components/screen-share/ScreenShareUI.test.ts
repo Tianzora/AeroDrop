@@ -265,7 +265,8 @@ test('进房后互动卡默认折叠：共享卡上有「展开互动」按钮�
   assert.match(markup, /展开/);
   assert.doesNotMatch(markup, /aria-label="房间聊天"/);
   assert.doesNotMatch(markup, /收起/);
-  assert.match(markup, /lg:max-w-3xl/);
+  assert.match(markup, /max-w-xl/);
+  assert.doesNotMatch(markup, /lg:max-w-3xl/);
   assert.doesNotMatch(markup, /lg:max-w-5xl/);
   assert.doesNotMatch(markup, /lg:grid-cols/);
 });
