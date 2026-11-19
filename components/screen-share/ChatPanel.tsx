@@ -161,12 +161,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       className={`flex h-full min-h-96 flex-col overflow-hidden rounded-card border border-slate-100 bg-white shadow-card transition-colors ${className}`}
       aria-label="房间聊天"
     >
-      <div className="flex items-start gap-2 border-b border-slate-100 px-4 py-3">
+      <div className="flex items-start gap-3 border-b border-slate-100 px-4 py-3.5">
+        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-brand-50 text-brand-600 ring-1 ring-brand-100" aria-hidden="true">
+          <MessageCircle size={17} />
+        </span>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <MessageCircle size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
+          <div className="flex items-center gap-2">
             <p className="text-sm font-semibold text-slate-900">互动</p>
-            <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+            <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-xs text-slate-500 ring-1 ring-slate-100">
               <span className={`h-1.5 w-1.5 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-400'}`} />
               {connected ? '已连接' : '未连接'}
               {!connected && <WifiOff size={12} className="opacity-60" />}
@@ -199,16 +201,16 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         </div>
       </div>
 
-      <div className="flex gap-1 border-b border-slate-100 px-3 py-2" role="tablist" aria-label="互动类型">
+      <div className="mx-3 my-2 flex gap-1 rounded-full bg-slate-100 p-1" role="tablist" aria-label="互动类型">
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'chat'}
           onClick={() => setActiveTab('chat')}
-          className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-control text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
+          className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
             activeTab === 'chat'
-              ? 'bg-brand-50 text-brand-700'
-              : 'text-slate-500 hover:bg-slate-50'
+              ? 'bg-white text-brand-700 shadow-sm'
+              : 'text-slate-500 hover:bg-white/60'
           }`}
         >
           聊天
@@ -221,10 +223,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           role="tab"
           aria-selected={activeTab === 'voice'}
           onClick={() => setActiveTab('voice')}
-          className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-control text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
+          className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
             activeTab === 'voice'
-              ? 'bg-brand-50 text-brand-700'
-              : 'text-slate-500 hover:bg-slate-50'
+              ? 'bg-white text-brand-700 shadow-sm'
+              : 'text-slate-500 hover:bg-white/60'
           }`}
         >
           语音

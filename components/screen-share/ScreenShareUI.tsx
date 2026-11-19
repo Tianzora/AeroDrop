@@ -396,26 +396,26 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
         onOpenChange={(open) => setInteractionOpen(open)}
         asChild
       >
-      <div
-        className={`mx-auto grid max-w-xl items-stretch gap-4 ${
-          showInteractionPanel
-            ? 'lg:max-w-4xl lg:grid-cols-[minmax(0,1.4fr)_minmax(320px,1fr)]'
-            : ''
-        }`}
-      >
-        <div className="min-w-0 bg-white rounded-card shadow-card border border-slate-100 p-6 md:p-8 transition-colors motion-base animate-slide-up">
+      {/* 布局要点：共享卡固定 max-w-xl（576px）宽度，展开互动时互动面板作为右侧
+          新增一列、整体容器随之加宽，绝不挤压/缩放共享卡；窄屏自动上下堆叠。
+          lg:self-start 让共享卡高度只由自身内容决定，互动面板拉高也影响不到它。 */}
+      <div className="mx-auto flex w-full flex-col items-center gap-4 lg:flex-row lg:items-stretch lg:justify-center">
+        <div className="w-full max-w-xl min-w-0 shrink-0 lg:self-start bg-white rounded-card shadow-card border border-slate-100 p-6 md:p-8 transition-colors motion-base animate-slide-up">
         {/* 共享 / 观看中把装饰性大头部压成工具条式紧凑头部：Meet / Zoom 进入「正在
             共享」态后都会收起介绍性大标题，把纵向空间让给画面和操作；未开始时保
             留图标 + 标题的引导性头部。 */}
         {inRoomShell ? (
-          <div className="mb-6 flex items-center gap-2.5">
-            <span className="flex shrink-0 text-slate-500" aria-hidden="true">
+          <div className="mb-6 flex items-center gap-3">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-brand-50 text-brand-600 ring-1 ring-brand-100" aria-hidden="true">
               {isViewerSession ? <Eye size={20} /> : <Monitor size={20} />}
             </span>
             <div className="min-w-0">
               <h2 className="truncate text-lg font-semibold leading-tight text-slate-900">
                 {isViewerSession ? '观看屏幕' : '屏幕共享'}
               </h2>
+              <p className="mt-0.5 truncate text-xs text-slate-400">
+                {isViewerSession ? '实时画面 · 房间互动' : '实时共享 · 房间互动'}
+              </p>
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {isViewing && (
@@ -793,7 +793,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
             )}
 
             {isSharing && shareLink && (
-              <div className="mb-4 rounded-control border border-slate-200/60 bg-slate-50/60 px-4 py-3">
+              <div className="mb-4 rounded-control border border-slate-100 bg-slate-50/70 px-3 py-3 ring-1 ring-slate-100/60">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className={`h-1.5 w-1.5 rounded-full ${linkUsable ? 'bg-green-500' : 'bg-amber-500'}`} />
@@ -810,7 +810,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2 px-0.5">
+                <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white p-1 pl-3 shadow-sm">
                   <a
                     href={shareLink}
                     target="_blank"
@@ -831,7 +831,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                   <button
                     onClick={copyShareLink}
                     disabled={!linkUsable}
-                    className="inline-flex min-w-11 min-h-11 shrink-0 items-center justify-center rounded-control text-slate-500 transition-colors hover:bg-slate-200/70 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-w-11 min-h-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
                     title={linkUsable ? '复制分享链接' : shareRoomExpired ? '分享链接已失效' : '分享链接暂不可用'}
                     aria-label="复制分享链接"
                   >
@@ -844,7 +844,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                   <button
                     onClick={shareLinkToApps}
                     disabled={!linkUsable}
-                    className="inline-flex min-w-11 min-h-11 shrink-0 items-center justify-center rounded-control text-slate-500 transition-colors hover:bg-slate-200/70 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-w-11 min-h-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
                     title={linkUsable ? '分享链接' : shareRoomExpired ? '分享链接已失效' : '分享链接暂不可用'}
                     aria-label="分享链接"
                   >
@@ -1065,7 +1065,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
         </div>
 
         {inRoomShell && (
-          <Collapsible.Content id="aerodrop-interaction" className="flex h-full min-h-0 min-w-0 flex-col">
+          <Collapsible.Content id="aerodrop-interaction" className="flex min-h-0 w-full max-w-xl min-w-0 flex-col lg:w-[360px] lg:max-w-[360px] lg:shrink-0 lg:self-stretch">
             <ChatPanel
               role={chat.role}
               connected={chat.connected}
