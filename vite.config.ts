@@ -19,20 +19,22 @@ const cloudflareWebAnalytics = (): Plugin => ({
   },
 });
 
+const WORKER_ORIGIN = process.env.AERODROP_WORKER_ORIGIN ?? 'http://127.0.0.1:8787';
+
 export default defineConfig(({ mode }) => ({
   server: {
     port: 3000,
     host: '0.0.0.0',
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8787',
+        target: WORKER_ORIGIN,
         // Keep the page origin as Host: the Worker's same-origin gate compares
         // Origin/Referer against the request URL, so rewriting Host to :8787
         // would 403 every same-origin POST (and anything sending a Referer).
         changeOrigin: false,
       },
       '/ws-signaling': {
-        target: 'ws://127.0.0.1:8787',
+        target: WORKER_ORIGIN.replace(/^http/, 'ws'),
         ws: true,
         // Keep the page origin as Host so the Worker's same-origin gate sees a
         // matching Origin (browsers always send Origin on WebSocket upgrades).

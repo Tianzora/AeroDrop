@@ -530,8 +530,8 @@ const App: React.FC = () => {
               <Package size={20} className="md:w-6 md:h-6" />
             </div>
             <div className="flex items-baseline gap-2">
-              <h1 className="text-xl font-bold text-slate-900 tracking-tighter">AeroDrop</h1>
-              <span className="text-xs font-bold tracking-tight text-brand-600 pb-0.5">
+              <h1 className="text-xl font-bold text-slate-900 tracking-tight">AeroDrop</h1>
+              <span className="text-xs font-semibold tracking-tight text-brand-600 pb-0.5">
                 @Tian
               </span>
             </div>
@@ -541,7 +541,7 @@ const App: React.FC = () => {
             {showRiskBanner && (
               <>
                 {/* Desktop Badge */}
-                <div className="hidden md:flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-full px-3 py-1.5 animate-slide-up">
+                <div className="hidden md:flex items-center gap-2 rounded-full border border-amber-200/70 bg-amber-50/70 py-1 pl-3 pr-1 animate-slide-up">
                   <ShieldAlert className="w-4 h-4 text-amber-600" />
                   <span className="text-xs font-medium text-amber-700">
                     检测到代理网络，点对点传输和屏幕共享可能失效，建议关闭代理
@@ -558,7 +558,7 @@ const App: React.FC = () => {
                 {/* Mobile Compact Pill：保留可读的「网络受限」文字，而不是只有一个告警图标 */}
                 <button
                   id="network-risk-toggle"
-                  className={`md:hidden inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-colors ${
+                  className={`md:hidden inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition-colors ${
                     isRiskBannerExpanded
                       ? 'border-amber-300 bg-amber-100 text-amber-700'
                       : 'border-amber-200/80 bg-amber-50/80 text-amber-700 hover:bg-amber-100'
@@ -569,7 +569,7 @@ const App: React.FC = () => {
                   aria-label={isRiskBannerExpanded ? '收起网络警告' : '查看网络警告'}
                 >
                   <ShieldAlert className="w-4 h-4 shrink-0" />
-                  网络受限
+                  受限
                   <ChevronDown
                     className={`w-3.5 h-3.5 shrink-0 transition-transform motion-fast ${
                       isRiskBannerExpanded ? 'rotate-180' : ''
@@ -626,7 +626,7 @@ const App: React.FC = () => {
         <div className="w-full max-w-xl mb-8 relative z-10">
             <div className="bg-white p-1.5 rounded-full grid grid-cols-3 relative shadow-card border border-slate-50">
               <div
-                  className="motion-move absolute top-1.5 left-1.5 bottom-1.5 w-[calc((100%-0.75rem)/3)] bg-brand-600 rounded-full shadow-[inset_2px_2px_6px_rgba(0,0,0,0.2)]"
+                  className="motion-move absolute top-1.5 left-1.5 bottom-1.5 w-[calc((100%-0.75rem)/3)] rounded-full bg-brand-600 shadow-sm ring-1 ring-brand-700/10"
                   style={{
                     transform: `translateX(${activeMode === 'send' ? '0%' : activeMode === 'receive' ? '100%' : '200%'})`,
                   }}
@@ -635,7 +635,7 @@ const App: React.FC = () => {
               <button
                 onClick={() => changeMode('send')}
                 aria-pressed={activeMode === 'send'}
-                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-bold transition-[color] motion-fast whitespace-nowrap ${
+                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
                   activeMode === 'send'
                     ? 'text-white'
                     : 'text-slate-500 hover:text-slate-900'
@@ -647,7 +647,7 @@ const App: React.FC = () => {
               <button
                 onClick={() => changeMode('receive')}
                 aria-pressed={activeMode === 'receive'}
-                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-bold transition-[color] motion-fast whitespace-nowrap ${
+                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
                   activeMode === 'receive'
                     ? 'text-white'
                     : 'text-slate-500 hover:text-slate-900'
@@ -659,7 +659,7 @@ const App: React.FC = () => {
               <button
                 onClick={() => changeMode('screen')}
                 aria-pressed={activeMode === 'screen'}
-                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-bold transition-[color] motion-fast whitespace-nowrap ${
+                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
                   activeMode === 'screen'
                     ? 'text-white'
                     : 'text-slate-500 hover:text-slate-900'

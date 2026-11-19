@@ -121,7 +121,7 @@ export const MemberRow: React.FC<{ avatar: string; name: string; isSelf?: boolea
     </span>
     <span className="min-w-0 max-w-40 truncate text-xs font-semibold text-slate-700">{name}</span>
     {isSelf && (
-      <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700">你</span>
+      <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold text-brand-700">你</span>
     )}
   </div>
 );
@@ -163,11 +163,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     >
       <div className="flex items-start gap-2 border-b border-slate-100 px-4 py-3">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control bg-slate-100 text-slate-500">
-              <MessageCircle size={15} />
-            </span>
-            <p className="text-sm font-bold text-slate-900">互动</p>
+          <div className="flex items-center gap-1.5">
+            <MessageCircle size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
+            <p className="text-sm font-semibold text-slate-900">互动</p>
             <span className="inline-flex items-center gap-1 text-xs text-slate-500">
               <span className={`h-1.5 w-1.5 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-400'}`} />
               {connected ? '已连接' : '未连接'}
@@ -207,7 +205,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           role="tab"
           aria-selected={activeTab === 'chat'}
           onClick={() => setActiveTab('chat')}
-          className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-control text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
+          className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-control text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
             activeTab === 'chat'
               ? 'bg-brand-50 text-brand-700'
               : 'text-slate-500 hover:bg-slate-50'
@@ -223,7 +221,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           role="tab"
           aria-selected={activeTab === 'voice'}
           onClick={() => setActiveTab('voice')}
-          className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-control text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
+          className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-control text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
             activeTab === 'voice'
               ? 'bg-brand-50 text-brand-700'
               : 'text-slate-500 hover:bg-slate-50'
@@ -240,12 +238,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         <>
           <div ref={listRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="tabpanel" aria-label="聊天记录">
             {messages.length === 0 ? (
-              <div className="flex h-full min-h-48 flex-col items-center justify-center px-4 text-center">
-                <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-                  <MessageCircle size={18} />
+              <div className="flex h-full min-h-48 flex-col items-center justify-center gap-2 px-6 text-center">
+                <div className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-slate-50 text-slate-300 ring-1 ring-slate-100">
+                  <MessageCircle size={20} />
                 </div>
-                <p className="text-xs leading-relaxed text-slate-400">
-                  {connected ? '晚加入者没有历史消息，聊两句吧' : connectingHint ?? '聊天连接尚未建立'}
+                <p className="text-sm font-semibold text-slate-600">{connected ? '还没有消息' : '聊天尚未连接'}</p>
+                <p className="max-w-48 text-xs leading-relaxed text-slate-400">
+                  {connected ? '在下方输入框发第一条消息，对方即可收到。' : connectingHint ?? '连接建立后即可发送消息。'}
                 </p>
               </div>
             ) : (
@@ -262,7 +261,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   <div key={message.id} className={`flex items-start gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
                     <span
                       aria-hidden="true"
-                      className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${avatarTone}`}
+                      className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${avatarTone}`}
                     >
                       {avatar}
                     </span>
@@ -315,7 +314,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <Headphones size={20} />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-bold text-slate-900">房间语音</p>
+              <p className="text-sm font-semibold text-slate-900">房间语音</p>
               <p className="text-xs leading-relaxed text-slate-500">
                 {voice
                   ? describeVoiceStatus({
@@ -347,7 +346,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               type="button"
               onClick={() => void voice?.joinVoice()}
               disabled={!voice}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-control bg-brand-600 px-4 text-sm font-bold text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-control bg-brand-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Mic size={16} />
               加入语音
@@ -358,7 +357,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => void voice.toggleMute()}
-                  className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-control text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
+                  className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-control text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
                     voice.muted
                       ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -371,7 +370,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   type="button"
                   onClick={voice.leaveVoice}
                   aria-label="离开语音"
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-control border border-red-200 px-3 text-sm font-bold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-control border border-red-200 px-3 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
                 >
                   <PhoneOff size={16} />
                   离开
@@ -382,7 +381,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 <span className="inline-flex items-center gap-1.5">
                   <Volume2 size={14} className="text-slate-500" />
                   对方音量
-                  <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">
+                  <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                     {voice.volume}%
                   </span>
                 </span>

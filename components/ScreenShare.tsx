@@ -2535,7 +2535,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       });
   }, [isViewing]);
 
-  useEffect(() => {
+  useEffect(() => { isManualStopRef.current = false; // StrictMode 挂载后会模拟卸载再重挂：cleanup 会置 true 使观看连接被误判手动停止、卡在「正在获取网络配置」；setup 复位，真实卸载不再跑 setup 保持 true
     return () => {
 
       // 卸载（切换 tab / 路由）不等于用户点了「停止共享」：先通知观看者，

@@ -251,7 +251,7 @@ test('落地页未进房只显示屏幕共享卡，不渲染互动卡与双栏',
   assert.match(markup, /屏幕共享/);
 });
 
-test('共享页固定左右两栏，互动卡常驻无需「加入聊天房间」', () => {
+test('进房后互动卡默认折叠：共享卡上有「展开互动」按钮，不渲染聊天面板', () => {
   const markup = render({
     isSharing: true,
     chat: {
@@ -260,14 +260,14 @@ test('共享页固定左右两栏，互动卡常驻无需「加入聊天房间�
       messages: [{ id: 'm1', fromPeerId: 'me', ts: Date.now(), text: '你好' }],
     },
   });
-  // 互动卡常驻：不依赖按钮展开，也不提供收起。
-  assert.match(markup, /aria-label="房间聊天"/);
-  assert.doesNotMatch(markup, /加入聊天房间/);
-  assert.doesNotMatch(markup, /收起聊天/);
+  // 默认折叠：先给一个「互动」标题条，点开展开；折叠时不渲染聊天面板、也不铺双栏。
   assert.match(markup, /互动/);
-  assert.match(markup, /语音/);
-  // ≥lg 固定两栏：左屏幕共享、右互动，窄屏单列由 grid 自动堆叠。
-  assert.match(markup, /lg:grid-cols-\[minmax\(0,1.4fr\)_minmax\(320px,1fr\)\]/);
+  assert.match(markup, /展开/);
+  assert.doesNotMatch(markup, /aria-label="房间聊天"/);
+  assert.doesNotMatch(markup, /收起/);
+  assert.match(markup, /lg:max-w-3xl/);
+  assert.doesNotMatch(markup, /lg:max-w-5xl/);
+  assert.doesNotMatch(markup, /lg:grid-cols/);
 });
 
 test('共享态：保留分享链接卡片与共享操作条', () => {

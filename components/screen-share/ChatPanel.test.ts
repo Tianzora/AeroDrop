@@ -61,7 +61,7 @@ test('有消息时逐条渲染发送者、时间和文本，并启用导出', ()
 test('已连接但没有消息时明确提示晚加入没有历史', () => {
   const markup = render({ connected: true, messages: [] });
 
-  assert.match(markup, /晚加入者没有历史消息/);
+  assert.match(markup, /还没有消息/);
   assert.match(markup, /已连接/);
 });
 test('formatClock 无效时间返回空串，并对时分补零', () => {
