@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Monitor, StopCircle, Play, Pause, AlertCircle, Copy, Check, Share2, Eye, Loader2, RefreshCw, X, MonitorUp, Maximize, Minimize, Volume2, VolumeX, PictureInPicture, AlertTriangle, LogOut, MessageCircle } from 'lucide-react';
+import * as Collapsible from '@radix-ui/react-collapsible';
 import { ChatPanel, type ChatPanelMessage } from './ChatPanel';
 import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 import type { LocalProfile } from '../../services/profile/localProfile';
@@ -388,9 +389,16 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
 
   return (
     <div className="w-full mx-auto">
+      {/* Radix Collapsible（WAI-ARIA Disclosure 模式）统一驱动「互动」按钮与右栏聊天面板：
+          一个 Trigger 同时承担展开/收起，状态经 onOpenChange 同步 interactionOpen。 */}
+      <Collapsible.Root
+        open={showInteractionPanel}
+        onOpenChange={(open) => setInteractionOpen(open)}
+        asChild
+      >
       <div
         className={`mx-auto grid max-w-xl items-stretch gap-4 ${
-          inRoomShell && showInteractionPanel
+          showInteractionPanel
             ? 'lg:max-w-4xl lg:grid-cols-[minmax(0,1.4fr)_minmax(320px,1fr)]'
             : ''
         }`}
@@ -415,10 +423,8 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                   实时观看对方共享的屏幕内容
                 </p>
               )}
-              <button
+              <Collapsible.Trigger
                 type="button"
-                onClick={() => setInteractionOpen((value) => !value)}
-                aria-expanded={interactionOpen}
                 aria-controls="aerodrop-interaction"
                 className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors motion-fast focus-visible:outline-none focus-visible:ring-2 ${
                   interactionOpen
@@ -429,7 +435,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                 <MessageCircle size={16} />
                 互动
                 <span className="sr-only">{interactionOpen ? '收起互动' : '展开互动'}</span>
-              </button>
+              </Collapsible.Trigger>
             </div>
           </div>
         ) : (
@@ -1058,8 +1064,8 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
         )}
         </div>
 
-        {inRoomShell && showInteractionPanel && (
-          <div id="aerodrop-interaction" className="flex h-full min-h-0 min-w-0 flex-col">
+        {inRoomShell && (
+          <Collapsible.Content id="aerodrop-interaction" className="flex h-full min-h-0 min-w-0 flex-col">
             <ChatPanel
               role={chat.role}
               connected={chat.connected}
@@ -1072,9 +1078,10 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
               peerProfiles={peerProfiles}
               voice={voice}
             />
-          </div>
+          </Collapsible.Content>
         )}
       </div>
+      </Collapsible.Root>
       {showTakeoverConfirm &&
         createPortal(
           <div
