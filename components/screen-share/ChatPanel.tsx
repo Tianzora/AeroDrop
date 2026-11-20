@@ -117,7 +117,7 @@ export const MemberRow: React.FC<{ avatar: string; name: string; isSelf?: boolea
   state,
   active,
 }) => (
-  <div className="flex items-center gap-2.5 rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-2.5">
+  <div className={`flex items-center gap-2.5 rounded-control border px-3 py-2.5 transition-colors ${active ? 'border-[#bfdbfe] bg-brand-50' : 'border-slate-100 bg-[#f6f8fb]'}`}>
     <span
       aria-hidden="true"
       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-base ring-1 ring-slate-100"
@@ -131,7 +131,7 @@ export const MemberRow: React.FC<{ avatar: string; name: string; isSelf?: boolea
           <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10.5px] font-bold text-brand-600">你</span>
         )}
       </div>
-      {state && <p className="mt-0.5 truncate text-[11.5px] text-slate-400">{state}</p>}
+      {state && <p className={`mt-0.5 truncate text-[11.5px] ${active ? 'font-semibold text-green-600' : 'text-slate-400'}`}>{state}</p>}
     </div>
     {active && (
       <span className="inline-flex h-4 shrink-0 items-end gap-0.5" aria-hidden="true">
@@ -294,7 +294,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         className={`mt-1 w-fit whitespace-pre-wrap break-words px-3.5 py-2.5 text-[13px] leading-[1.55] ${
                           mine
                             ? 'ml-auto rounded-2xl rounded-br-md bg-brand-600 text-white'
-                            : 'rounded-2xl rounded-bl-md bg-[#f1f5f9] text-slate-800'
+                            : 'rounded-2xl rounded-bl-md bg-[#f1f5f9] text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.05)]'
                         }`}
                       >
                         {message.text}
@@ -307,7 +307,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
 
           <div className="border-t border-slate-100 p-3">
-            <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-[#f6f8fb] p-1 pl-3.5 transition-shadow focus-within:border-brand-300 focus-within:ring-2 focus-within:ring-brand-300">
+            <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-[#f6f8fb] p-1 pl-3.5 transition-all focus-within:border-brand-300 focus-within:bg-white focus-within:shadow-[0_0_0_3px_#eff6ff]">
               <input
                 value={draft}
                 onChange={handleDraftChange.bind(null, setDraft)}

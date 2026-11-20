@@ -8,6 +8,33 @@ import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 import type { LocalProfile } from '../../services/profile/localProfile';
 import type { DisplayProfile } from '../../services/screenShare/peerProfile';
 
+const SHARE_MODES = ['整个屏幕', '单个窗口', '浏览器标签'] as const;
+
+const IdleShareIcon: React.FC<{ reduceMotion: boolean | null }> = ({ reduceMotion }) => (
+  <motion.div
+    aria-hidden="true"
+    animate={reduceMotion ? undefined : { y: [0, -6, 0] }}
+    transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
+    className="mb-4 inline-flex h-[72px] w-[72px] items-center justify-center rounded-full border border-brand-100 bg-white text-brand-600 shadow-[0_10px_24px_-10px_rgba(37,99,235,0.45),0_0_0_6px_rgba(219,234,254,0.45)]"
+  >
+    <Monitor size={34} />
+  </motion.div>
+);
+
+const ShareModePills: React.FC = () => (
+  <div className="mt-[18px] flex flex-wrap items-center justify-center gap-2">
+    {SHARE_MODES.map((mode) => (
+      <span
+        key={mode}
+        className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-600"
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-brand-400" aria-hidden="true" />
+        {mode}
+      </span>
+    ))}
+  </div>
+);
+
 export type ScreenShareViewerConnectingStage = 'fetching_ice' | 'connecting_signaling' | 'connecting_media' | 'waiting_stream' | '';
 
 interface ScreenShareUIProps {
@@ -620,7 +647,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
           不参与文档流、不挤压共享卡，因此两态共享卡的 x/width/height 完全不变、整组不横移、
           按钮不漂移，浮层高度 = 共享卡高度保证等高。窄屏（放不下时）回退为堆叠在卡片下方。 */}
       <div className="mx-auto flex w-full flex-col items-center gap-4">
-        <div ref={cardRef} className="w-full max-w-xl min-w-0 shrink-0 flex min-h-[592px] flex-col bg-white rounded-card shadow-card border border-slate-100 p-6 md:p-8 transition-colors motion-base animate-slide-up">
+        <div ref={cardRef} className="w-full max-w-xl min-w-0 shrink-0 flex min-h-[592px] flex-col bg-white rounded-card shadow-[0_10px_30px_-12px_rgba(15,23,42,0.18),0_24px_60px_-36px_rgba(15,23,42,0.5)] border border-slate-100 p-6 md:p-8 transition-colors motion-base animate-slide-up">
         {/* 共享 / 观看中把装饰性大头部压成工具条式紧凑头部：Meet / Zoom 进入「正在
             共享」态后都会收起介绍性大标题，把纵向空间让给画面和操作；未开始时保
             留图标 + 标题的引导性头部。 */}
@@ -816,7 +843,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
           <>
             <div
               ref={viewerContainerRef}
-              className={`mb-3.5 relative group overflow-hidden border border-slate-200 bg-gradient-to-br from-[#1e3a5f] via-night-850 to-night-900 ${
+              className={`mb-3.5 relative group overflow-hidden border border-slate-200 bg-gradient-to-br from-[#1e3a5f] via-night-850 to-night-900 shadow-[0_20px_42px_-24px_rgba(15,23,42,0.6)] ${
                 viewerFullscreen ? 'flex h-screen items-center justify-center rounded-none' : 'rounded-2xl'
               }`}
               onPointerEnter={revealControls}
@@ -829,6 +856,11 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                 playsInline
                 onClick={toggleViewerPlay}
                 className={`block w-full object-contain ${viewerFullscreen ? 'max-h-full' : 'aspect-video'}`}
+              />
+
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[72px] bg-gradient-to-t from-black/50 to-transparent"
               />
 
               {/* 观看状态与画质叠进画面。 */}
@@ -847,7 +879,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
 
               {/* 悬浮圆形控制条：播放/静音/画中画/全屏。 */}
               <div
-                className={`absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-black/55 p-1.5 shadow-lg backdrop-blur transition-opacity motion-base ${
+                className={`absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/20 bg-black/65 p-1.5 shadow-lg backdrop-blur transition-opacity motion-base ${
                   controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
                 }`}
               >
@@ -998,7 +1030,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
             {(isSharing || sharePaused) && (
               <div
                 ref={sharerContainerRef}
-                className={`relative mb-3.5 aspect-video overflow-hidden border border-slate-100 bg-gradient-to-br from-[#1e3a5f] via-night-850 to-night-900 ${
+                className={`relative mb-3.5 aspect-video overflow-hidden border border-slate-100 bg-gradient-to-br from-[#1e3a5f] via-night-850 to-night-900 shadow-[0_20px_42px_-24px_rgba(15,23,42,0.6)] ${
                   sharerFullscreen ? 'flex h-screen items-center justify-center rounded-none' : 'rounded-2xl'
                 }`}
               >
@@ -1010,6 +1042,11 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                   className={`absolute inset-0 h-full w-full object-contain transition-opacity motion-base ${
                     isSharing ? 'opacity-100' : 'pointer-events-none opacity-0'
                   }`}
+                />
+
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[72px] bg-gradient-to-t from-black/50 to-transparent"
                 />
 
                 {sharePaused && (
@@ -1065,7 +1102,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                       </span>
                     </div>
 
-                    <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-black/55 p-1.5 shadow-lg backdrop-blur">
+                    <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/20 bg-black/65 p-1.5 shadow-lg backdrop-blur">
                       <button
                         type="button"
                         onClick={toggleSharerPreviewMute}
@@ -1106,15 +1143,14 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                 <div
                   role="status"
                   aria-live="polite"
-                  className="mb-3.5 flex min-h-[320px] flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-gradient-to-b from-[#fbfcfe] to-[#f4f7fb] px-6 text-center"
+                  className="mb-3.5 flex min-h-[320px] flex-1 flex-col items-center justify-center rounded-2xl border-[1.5px] border-dashed border-slate-200 bg-[radial-gradient(120%_120%_at_50%_0%,#f2f7ff_0%,#f7f9fc_55%,#f4f7fb_100%)] px-6 text-center"
                 >
-                  <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-white text-brand-600 shadow-sm ring-1 ring-slate-100">
-                    <Monitor size={30} />
-                  </div>
+                  <IdleShareIcon reduceMotion={reduceMotion} />
                   <p className="text-base font-bold text-slate-800">还没有人共享屏幕</p>
                   <p className="mt-1.5 max-w-sm text-sm text-slate-500">
                     房间、聊天和语音都还在，任何人都可以开始共享。
                   </p>
+                  <ShareModePills />
                 </div>
                 <div className="mt-auto flex items-center gap-2">
                   <button
@@ -1140,14 +1176,13 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
             {!isSharing && !sharePaused && !sharerFailure && !targetSharerId && !roomRetained && (
               <>
                 {!inRoomShell && (
-                  <div className="mb-4 flex min-h-[300px] flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-gradient-to-b from-[#fbfcfe] to-[#f4f7fb] px-6 text-center">
-                    <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-white text-brand-600 shadow-sm ring-1 ring-slate-100">
-                      <Monitor size={30} />
-                    </div>
+                  <div className="mb-4 flex min-h-[300px] flex-1 flex-col items-center justify-center rounded-2xl border-[1.5px] border-dashed border-slate-200 bg-[radial-gradient(120%_120%_at_50%_0%,#f2f7ff_0%,#f7f9fc_55%,#f4f7fb_100%)] px-6 text-center">
+                    <IdleShareIcon reduceMotion={reduceMotion} />
                     <p className="text-lg font-bold text-slate-800">还没有开始共享</p>
                     <p className="mt-1.5 max-w-xs text-sm text-slate-500">
                       点下方「开始共享」，把当前屏幕分享给其他设备
                     </p>
+                    <ShareModePills />
                   </div>
                 )}
                 <div className="mt-auto flex flex-col items-center gap-2">
