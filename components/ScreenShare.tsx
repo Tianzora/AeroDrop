@@ -1,6 +1,11 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { loadPeerRuntime, type Peer, type MediaConnection, type DataConnection } from '../services/peerRuntime';
 import { useRoomChat } from '../services/chat/useRoomChat';
+import {
+  createChatHistoryFrame,
+  isChatHistoryFrame,
+  readChatHistoryFrame,
+} from '../services/chat/chatHistorySync';
 import { useRoomVoice } from '../services/voice/useRoomVoice';
 import { useLocalProfile } from '../services/profile/useLocalProfile';
 import {
@@ -918,8 +923,25 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
           // 控制帧是 best-effort：通道随后会由 close 处理器清理。
         }
       };
-      if (conn.open) sendShareSlotState();
-      conn.on('open', sendShareSlotState);
+      // 晚加入观众拿不到加入前的聊天：房主在这里补发一次内存历史快照。
+      const sendChatHistory = () => {
+        if (!conn.open) return;
+        const history = chat.getHistory();
+        if (history.length === 0) return;
+        try {
+          conn.send(createChatHistoryFrame(history));
+        } catch {
+          // 历史是 best-effort；发送失败不应影响共享槽/聊天通道本身。
+        }
+      };
+      if (conn.open) {
+        sendShareSlotState();
+        sendChatHistory();
+      }
+      conn.on('open', () => {
+        sendShareSlotState();
+        sendChatHistory();
+      });
       // 观众连接打开后会主动发单帧身份，房主收到后广播完整映射；这里只负责清理离开成员。
       conn.on('close', () => publishProfiles(removePeerProfile(peerProfilesRef.current, conn.peer)));
     });
@@ -2465,10 +2487,12 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
   }, [initialViewId, connectToSharer]);
 
   const shareLink = useMemo(() => {
-    if (!peerId) return null;
+    // 观看端自己的 peerId 不是房号：链接应指向正在看的分享者；房主则用自己的 peerId。
+    const sharerId = targetSharerId ?? peerId;
+    if (!sharerId) return null;
     const baseUrl = `${window.location.origin}${window.location.pathname}`;
-    return `${baseUrl}?view=${peerId}`;
-  }, [peerId]);
+    return `${baseUrl}?view=${sharerId}`;
+  }, [peerId, targetSharerId]);
 
   const copyShareLink = useCallback(async () => {
     if (!shareLink) return;
@@ -2476,7 +2500,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       await navigator.clipboard.writeText(shareLink);
       setCopied(true);
       onNotification('分享链接已复制', 'success');
-      setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopied(false), 1200);
     } catch (err) {
       onNotification('复制失败', 'error');
     }
@@ -2854,6 +2878,14 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       }
       return;
     }
+    if (isChatHistoryFrame(message)) {
+      // 历史只信房主发来的快照；普通成员之间不能伪造别人的聊天记录。
+      const hostId = roomHostIdRef.current;
+      if (!isRoomHost() && hostId && sourcePeerId === hostId) {
+        chat.mergeHistory(readChatHistoryFrame(message));
+      }
+      return;
+    }
     if (!isRoomShareControl(message)) return;
     const hostId = roomHostIdRef.current;
     if (message.type === 'share-state') {
@@ -2888,7 +2920,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       onNotification('共享已被其他成员接替，已转为观看', 'info');
     }
     broadcastShareState(plan.nextActiveSharerId);
-  }, [applyActiveSharer, broadcastShareState, chat.sendControl, isRoomHost, onNotification, stopLocalShareSilently]);
+  }, [applyActiveSharer, broadcastShareState, chat.mergeHistory, chat.sendControl, isRoomHost, onNotification, stopLocalShareSilently]);
 
   /**
    * 在房间内开始共享：有活跃房间时复用 room peer，不重建聊天/语音；空闲 action=start，

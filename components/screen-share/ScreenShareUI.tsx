@@ -59,7 +59,6 @@ interface ScreenShareUIProps {
     onToggle: () => void;
     onClose: () => void;
     onSend: (text: string) => void;
-    onExport: () => void;
   };
   qualityLabels: Record<'high' | 'medium' | 'low', string>;
   remoteQuality: 'high' | 'medium' | 'low';
@@ -491,7 +490,6 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
       connected={chat.connected}
       messages={chat.messages}
       onSend={chat.onSend}
-      onExport={chat.onExport}
       onClose={() => {
         setInteractionOpen(false);
         chat.onClose();
@@ -503,6 +501,102 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
       voice={voice}
     />
   );
+
+  // 实时链接条三态常驻：未开始 / 共享中 / 观看都显示，只有副文案随状态变化。
+  const shareLinkCard = shareLink ? (
+    <div className="mb-3 rounded-control border border-slate-100 bg-[#f6f8fb] px-3.5 py-3">
+      <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white p-1 pl-3.5 shadow-sm">
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${linkUsable ? 'bg-green-500' : 'bg-amber-500'}`} />
+        <span className="shrink-0 text-[11px] font-semibold text-slate-400">实时链接</span>
+        <a
+          href={shareLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-disabled={!linkUsable}
+          /* 失效链接不能只靠 pointer-events 拦鼠标：键盘 Tab 仍会聚焦到一个
+             aria-disabled 的链接上。直接移出焦点序列。 */
+          tabIndex={linkUsable ? undefined : -1}
+          className={`min-w-0 flex-1 truncate font-mono text-xs ${
+            linkUsable
+              ? 'text-slate-700 hover:text-slate-900 hover:underline'
+              : 'text-slate-400 pointer-events-none'
+          }`}
+          title={shareLink}
+        >
+          {shareLink}
+        </a>
+        <button
+          onClick={copyShareLink}
+          disabled={!linkUsable}
+          className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            copied
+              ? 'border-green-200 bg-green-50 text-green-700'
+              : 'border-transparent bg-slate-50 text-slate-600 hover:bg-slate-100'
+          }`}
+          title={linkUsable ? '复制分享链接' : shareRoomExpired ? '分享链接已失效' : '分享链接暂不可用'}
+          aria-label="复制分享链接"
+        >
+          {copied ? <Check size={14} className="text-green-600" /> : <Copy size={14} />}
+          <span aria-live="polite">{copied ? '已复制' : '复制'}</span>
+        </button>
+        <button
+          onClick={shareLinkToApps}
+          disabled={!linkUsable}
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
+          title={linkUsable ? '分享链接' : shareRoomExpired ? '分享链接已失效' : '分享链接暂不可用'}
+          aria-label="分享链接"
+        >
+          <Share2 size={15} />
+        </button>
+      </div>
+      {isSharing ? (
+        <div className="mt-2 flex items-center gap-2 px-1 text-[11px] font-medium text-slate-500">
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            <Users size={13} />
+            {viewerCount > 0 ? `${viewerCount} 位观众正在观看` : '等待观众加入'}
+          </span>
+          <span className="h-1 w-1 rounded-full bg-slate-300" />
+          <span className="tabular-nums">已共享 {shareClock}</span>
+        </div>
+      ) : isViewerSession ? (
+        <p className="mt-2 px-1 text-[11px] font-medium text-slate-500">你正在观看对方的屏幕</p>
+      ) : (
+        <p className="mt-2 px-1 text-[11px] font-medium text-slate-500">分享给好友即可加入</p>
+      )}
+      {shareRoomExpired && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {/* 链接作废后画面还在，但新观众进不来：这里必须有直接重建房号的入口，
+              不能只剩一行「需要重新开始共享」让用户自己去找。 */}
+          <button
+            onClick={startScreenShare}
+            disabled={typeof shareRoomRetrySeconds === 'number'}
+            className="inline-flex h-9 items-center justify-center gap-2 rounded-full bg-brand-600 px-4 text-sm font-medium text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-brand-600"
+          >
+            <RefreshCw size={16} />
+            重新开始共享
+          </button>
+          {typeof shareRoomRetrySeconds === 'number' && (
+            <span className="text-xs text-amber-600 tabular-nums">
+              {shareRoomRetrySeconds} 秒后可重试
+            </span>
+          )}
+          <span className="text-xs text-amber-600">
+            分享链接已失效，需要重新开始共享才能让新观众加入；重新开始会新建房间，正在观看的观众会断开
+          </span>
+        </div>
+      )}
+      {!shareRoomExpired && !isShareLive && (
+        <p className="mt-1.5 text-xs text-amber-600">
+          {hasBeenReady ? '信令中断，新观众暂时无法加入' : '正在连接服务器，连上后新观众即可加入'}
+        </p>
+      )}
+      {linkUsable && shareRoomRenewalWarning && (
+        <p className="mt-1.5 text-xs text-amber-600">
+          分享链接续期失败，到期后观众将无法再加入
+        </p>
+      )}
+    </div>
+  ) : null;
 
   return (
     <div className="w-full mx-auto">
@@ -564,6 +658,8 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
             </Collapsible.Trigger>
           )}
         </div>
+
+        {inRoomShell && shareLinkCard}
 
         {error && !(targetSharerId && !isConnecting && !isViewing && !isSharing) && (
           /* 阻断性错误（采集失败、信令拒绝、超时）要立刻念出来：这是「现在做不了事」，
@@ -899,93 +995,6 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
               </div>
             )}
 
-            {isSharing && shareLink && (
-              <div className="mb-3 rounded-control border border-slate-100 bg-[#f6f8fb] px-3.5 py-3">
-                <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white p-1 pl-3.5 shadow-sm">
-                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${linkUsable ? 'bg-green-500' : 'bg-amber-500'}`} />
-                  <span className="shrink-0 text-[11px] font-semibold text-slate-400">实时链接</span>
-                  <a
-                    href={shareLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-disabled={!linkUsable}
-                    /* 失效链接不能只靠 pointer-events 拦鼠标：键盘 Tab 仍会聚焦到一个
-                       aria-disabled 的链接上。直接移出焦点序列。 */
-                    tabIndex={linkUsable ? undefined : -1}
-                    className={`min-w-0 flex-1 truncate font-mono text-xs ${
-                      linkUsable
-                        ? 'text-slate-700 hover:text-slate-900 hover:underline'
-                        : 'text-slate-400 pointer-events-none'
-                    }`}
-                    title={shareLink}
-                  >
-                    {shareLink}
-                  </a>
-                  <button
-                    onClick={copyShareLink}
-                    disabled={!linkUsable}
-                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full bg-slate-50 px-3 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                    title={linkUsable ? '复制分享链接' : shareRoomExpired ? '分享链接已失效' : '分享链接暂不可用'}
-                    aria-label="复制分享链接"
-                  >
-                    {copied ? <Check size={14} className="text-green-500" /> : <Copy size={14} />}
-                    <span>{copied ? '已复制' : '复制'}</span>
-                  </button>
-                  <button
-                    onClick={shareLinkToApps}
-                    disabled={!linkUsable}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
-                    title={linkUsable ? '分享链接' : shareRoomExpired ? '分享链接已失效' : '分享链接暂不可用'}
-                    aria-label="分享链接"
-                  >
-                    <Share2 size={15} />
-                  </button>
-                </div>
-                {isSharing && (
-                  <div className="mt-2 flex items-center gap-2 px-1 text-[11px] font-medium text-slate-500">
-                    <span className="inline-flex items-center gap-1 tabular-nums">
-                      <Users size={13} />
-                      {viewerCount > 0 ? `${viewerCount} 人观看` : '等待观众加入'}
-                    </span>
-                    <span className="h-1 w-1 rounded-full bg-slate-300" />
-                    <span className="tabular-nums">已共享 {shareClock}</span>
-                  </div>
-                )}
-                {shareRoomExpired && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    {/* 链接作废后画面还在，但新观众进不来：这里必须有直接重建房号的入口，
-                        不能只剩一行「需要重新开始共享」让用户自己去找。 */}
-                    <button
-                      onClick={startScreenShare}
-                      disabled={typeof shareRoomRetrySeconds === 'number'}
-                      className="inline-flex h-9 items-center justify-center gap-2 rounded-full bg-brand-600 px-4 text-sm font-medium text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-brand-600"
-                    >
-                      <RefreshCw size={16} />
-                      重新开始共享
-                    </button>
-                    {typeof shareRoomRetrySeconds === 'number' && (
-                      <span className="text-xs text-amber-600 tabular-nums">
-                        {shareRoomRetrySeconds} 秒后可重试
-                      </span>
-                    )}
-                    <span className="text-xs text-amber-600">
-                      分享链接已失效，需要重新开始共享才能让新观众加入；重新开始会新建房间，正在观看的观众会断开
-                    </span>
-                  </div>
-                )}
-                {!shareRoomExpired && !isShareLive && (
-                  <p className="mt-1.5 text-xs text-amber-600">
-                    {hasBeenReady ? '信令中断，新观众暂时无法加入' : '正在连接服务器，连上后新观众即可加入'}
-                  </p>
-                )}
-                {linkUsable && shareRoomRenewalWarning && (
-                  <p className="mt-1.5 text-xs text-amber-600">
-                    分享链接续期失败，到期后观众将无法再加入
-                  </p>
-                )}
-              </div>
-            )}
-
             {(isSharing || sharePaused) && (
               <div
                 ref={sharerContainerRef}
@@ -1135,9 +1144,9 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                     <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-white text-brand-600 shadow-sm ring-1 ring-slate-100">
                       <Monitor size={30} />
                     </div>
-                    <p className="text-lg font-bold text-slate-800">屏幕共享</p>
+                    <p className="text-lg font-bold text-slate-800">还没有开始共享</p>
                     <p className="mt-1.5 max-w-xs text-sm text-slate-500">
-                      与其他设备实时共享您的屏幕内容
+                      点下方「开始共享」，把当前屏幕分享给其他设备
                     </p>
                   </div>
                 )}

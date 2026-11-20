@@ -111,7 +111,7 @@ test('useRoomChat 行为：attach 后收帧更新消息，且用连接身份覆�
   assert.equal(attachment.conn, conn);
 });
 
-test('useRoomChat 行为：send 把消息交给 open 连接；无连接返回 not-connected', () => {
+test('useRoomChat 行为：send 把消息交给 open 连接；无观众时也写入本地历史', () => {
   const session = new ChatSession({
     rateLimitMaxMessages: 100,
     rateLimitWindowMs: 10_000,
@@ -130,7 +130,10 @@ test('useRoomChat 行为：send 把消息交给 open 连接；无连接返回 no
   assert.equal(conn.sent[0].text, 'hi');
 
   conn.open = false;
-  assert.equal(sendRoomChatText(session, [attachment], 'again'), 'not-connected');
+  // 房主可以对着空房间先留言：本地历史照常写入，访客晚加入时靠历史快照补齐。
+  assert.equal(sendRoomChatText(session, [attachment], 'again'), 'sent');
+  assert.equal(conn.sent.length, 1);
+  assert.deepEqual(session.getMessages().map((message) => message.text), ['hi', 'again']);
 });
 
 test('useRoomChat 行为：reset 清理旧连接监听并 close，避免旧通道继续灌消息', () => {

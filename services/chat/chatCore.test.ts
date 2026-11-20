@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 
 import { CHAT_CONFIG } from '../../constants/chat.ts';
 import {
-  ChatHistory,
   ChatSession,
   SlidingWindowRateLimiter,
-  formatChatTranscript,
   measureChatMessageBytes,
   normalizeChatMessage,
 } from './chatCore.ts';
@@ -80,28 +78,49 @@ test('malformed frames are dropped without throwing', () => {
   assert.equal(session.getMessages().length, 0);
 });
 
-test('export transcript renders one line per message: time sender text', () => {
-  const history = new ChatHistory(10);
-  history.add({ id: '1', fromPeerId: 'me', ts: 1000, text: 'hello' });
-  history.add({ id: '2', fromPeerId: 'peerA', ts: 2000, text: 'hi there' });
-  const text = formatChatTranscript(history.toArray(), (ts) => `@${ts}`);
-  assert.equal(text, '@1000 me: hello\n@2000 peerA: hi there\n');
-  assert.equal(formatChatTranscript([], (ts) => `@${ts}`), '');
-});
-
-test('session exports what it buffered through compose and receive', () => {
+test('mergeHistory 按 id 去重并按时间正序补齐房主历史', () => {
   let n = 0;
   const session = new ChatSession({
     ...big,
-    localPeerId: 'me',
-    createId: () => `id-${n++}`,
-    now: () => 1000,
+    localPeerId: 'viewer',
+    createId: () => `local-${n++}`,
+    now: () => 3000,
   });
-  const sent = session.compose('first');
-  assert.ok(sent);
-  assert.ok(session.receive({ id: 'r1', fromPeerId: 'peerA', ts: 2000, text: 'second' }, 'peerA'));
-  const exported = session.exportTranscript((ts) => `@${ts}`);
-  assert.equal(exported, '@1000 me: first\n@2000 peerA: second\n');
+  // 晚加入者本地先发了一句，随后才收到房主的历史快照。
+  assert.ok(session.compose('我先说的'));
+  const added = session.mergeHistory([
+    { id: 'h2', fromPeerId: 'host', ts: 2000, text: '第二条历史' },
+    { id: 'h1', fromPeerId: 'host', ts: 1000, text: '第一条历史' },
+    { id: 'h2', fromPeerId: 'host', ts: 2000, text: '重复帧' },
+  ]);
+  assert.equal(added, 2);
+  assert.deepEqual(
+    session.getMessages().map((message) => message.id),
+    ['h1', 'h2', 'local-0'],
+  );
+  assert.equal(session.mergeHistory([
+    { id: 'h1', fromPeerId: 'host', ts: 1000, text: '第一条历史' },
+  ]), 0);
+});
+
+test('mergeHistory 丢弃畸形/超限帧且不触发限流', () => {
+  const session = new ChatSession({
+    ...big,
+    rateLimitMaxMessages: 1,
+    rateLimitWindowMs: 10_000_000,
+    maxMessageBytes: 200,
+    maxTextLength: 5000,
+    now: () => 1,
+  });
+  const added = session.mergeHistory([
+    { id: '', fromPeerId: 'host', ts: 1, text: 'bad' } as never,
+    { id: 'big', fromPeerId: 'host', ts: 1, text: 'a'.repeat(400) },
+    { id: 'ok', fromPeerId: 'host', ts: 2, text: 'ok' },
+  ]);
+  assert.equal(added, 1);
+  assert.equal(session.getMessages().length, 1);
+  // 限流额度未被历史快照消耗，正常 receive 仍然通过第一条。
+  assert.ok(session.receive({ id: 'live', fromPeerId: 'host', ts: 3, text: 'live' }, 'host'));
 });
 
 test('compose rejects empty/whitespace text', () => {

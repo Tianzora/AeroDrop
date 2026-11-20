@@ -13,8 +13,6 @@ export interface ChatMessage {
   text: string;
 }
 
-export type ChatTranscriptFormatter = (ts: number) => string;
-
 export type ChatSessionOptions = {
   /** 环形缓冲上限，默认 CHAT_CONFIG.RING_BUFFER_CAPACITY。 */
   capacity?: number;
@@ -115,7 +113,8 @@ export class SlidingWindowRateLimiter {
 
 /**
  * 内存环形缓冲：上限 capacity，超出后丢最旧；按 id 去重（保留最近窗口内的 id）。
- * 不持久化——刷新页面即清空，这是产品要求（晚加入者无历史）。
+ * 只存在内存中——刷新页面即清空；晚加入者的历史由房主通过 room DataChannel
+ * 发送一次快照补齐（见 chatHistorySync），不做服务端持久化。
  */
 export class ChatHistory {
   private readonly capacity: number;
@@ -155,41 +154,23 @@ export class ChatHistory {
     return [...this.messages];
   }
 
+  /** 用一份完整快照替换缓冲（保留容量上限与 id 去重），用于合并房主历史快照。 */
+  replace(messages: readonly ChatMessage[]): void {
+    this.messages.length = 0;
+    this.seen.clear();
+    for (const message of messages) {
+      if (!this.add(message)) continue;
+    }
+  }
+
   clear(): void {
     this.messages.length = 0;
     this.seen.clear();
   }
 }
 
-function pad2(value: number): string {
-  return value < 10 ? `0${value}` : String(value);
-}
-
-/** 默认时间格式：本地时区 YYYY-MM-DD HH:mm:ss。 */
-export function formatChatTimeLocal(ts: number): string {
-  const date = new Date(ts);
-  if (Number.isNaN(date.getTime())) return String(ts);
-  const y = date.getFullYear();
-  const mo = pad2(date.getMonth() + 1);
-  const d = pad2(date.getDate());
-  const h = pad2(date.getHours());
-  const mi = pad2(date.getMinutes());
-  const s = pad2(date.getSeconds());
-  return `${y}-${mo}-${d} ${h}:${mi}:${s}`;
-}
-
-/** 导出为纯文本：逐行「时间 发送者: 文本」，末尾带换行便于追加。 */
-export function formatChatTranscript(
-  messages: readonly ChatMessage[],
-  formatter: ChatTranscriptFormatter = formatChatTimeLocal,
-): string {
-  if (messages.length === 0) return '';
-  const lines = messages.map((message) => `${formatter(message.ts)} ${message.fromPeerId}: ${message.text}`);
-  return `${lines.join('\n')}\n`;
-}
-
 /**
- * 聊天会话核心：环形缓冲 + 去重 + per-peer 限流 + 本地消息构造 + 导出。
+ * 聊天会话核心：环形缓冲 + 去重 + per-peer 限流 + 本地消息构造 + 历史快照合并。
  *
  * 与传输解耦——它不关心底层是 DataChannel 还是测试桩，只处理「收到的原始帧」和
  * 「要发出去的消息对象」。上层负责把 compose() 的结果通过 conn.send 发出去，并把
@@ -301,8 +282,27 @@ export class ChatSession {
     return message;
   }
 
-  exportTranscript(formatter?: ChatTranscriptFormatter): string {
-    return formatChatTranscript(this.getMessages(), formatter);
+  /**
+   * 合并房主发来的历史快照：按 id 去重、按 ts 正序重排、遵守字节/文本上限。
+   * 不受 per-peer 限流影响——这是单帧历史补齐，不是聊天流量；来源可信性由调用方
+   * （只接受房主在 room 通道上的帧）保证。
+   */
+  mergeHistory(messages: readonly ChatMessage[]): number {
+    const merged = new Map<string, ChatMessage>();
+    for (const message of this.getMessages()) merged.set(message.id, message);
+    let added = 0;
+    for (const value of messages) {
+      const message = normalizeChatMessage(value, this.maxTextLength);
+      if (!message || merged.has(message.id)) continue;
+      if (measureChatMessageBytes(message) > this.maxMessageBytes) continue;
+      merged.set(message.id, message);
+      added += 1;
+    }
+    if (added === 0) return 0;
+    // ChatHistory 只有 append，历史快照可能比本地消息早，必须整体按时间重排。
+    this.history.replace([...merged.values()].sort((a, b) => a.ts - b.ts));
+    this.notify();
+    return added;
   }
 
   clear(): void {

@@ -12,7 +12,6 @@ const baseProps: React.ComponentProps<typeof ChatPanel> = {
   connected: true,
   messages: [],
   onSend: () => {},
-  onExport: () => {},
   connectingHint: '正在建立聊天通道',
 };
 
@@ -29,16 +28,27 @@ test('聊天以页面内嵌面板渲染，不再出现右下角悬浮入口', ()
   assert.doesNotMatch(markup, /fixed bottom-4 right-4/);
 });
 
-test('未连接时禁用输入并展示连接提示', () => {
-  const markup = render({ role: 'sender', connected: false });
+test('观看端未连接时禁用输入并展示连接提示', () => {
+  const markup = render({ role: 'viewer', connected: false });
 
   assert.match(markup, /bg-white/);
   assert.match(markup, /正在建立聊天通道/);
   assert.match(markup, /连接后即可聊天/);
-  assert.match(markup, /disabled=""/);
+  assert.match(markup, /<input[^>]*disabled=""/);
 });
 
-test('有消息时逐条渲染发送者、时间和文本，并启用导出', () => {
+test('房主还没有观众时也能先留言，消息会先进本地历史', () => {
+  const markup = render({ role: 'sender', connected: false, messages: [] });
+
+  assert.match(markup, /等待观众/);
+  assert.match(markup, /1 人在房间/);
+  assert.doesNotMatch(markup, /房主可先留言，访客加入后能看到历史/);
+  assert.match(markup, /还没有消息/);
+  assert.doesNotMatch(markup, /<input[^>]*disabled=""/);
+  assert.match(markup, /placeholder="输入消息，回车发送"/);
+});
+
+test('有消息时逐条渲染发送者、时间和文本，且不出现导出入口', () => {
   const ts = new Date(2026, 0, 2, 9, 5).getTime();
   const markup = render({
     role: 'viewer',
@@ -54,15 +64,45 @@ test('有消息时逐条渲染发送者、时间和文本，并启用导出', ()
   assert.match(markup, /09:05/);
   assert.match(markup, /你好\n世界/);
   assert.match(markup, /收到/);
-  assert.match(markup, /aria-label="导出聊天记录"/);
-  assert.doesNotMatch(markup, /disabled=""[^>]*aria-label="导出聊天记录"/);
+  assert.doesNotMatch(markup, /导出聊天记录/);
 });
 
-test('已连接但没有消息时明确提示晚加入没有历史', () => {
+test('聊天默认激活并排在语音前面，空态提示发第一条消息', () => {
   const markup = render({ connected: true, messages: [] });
 
   assert.match(markup, /还没有消息/);
   assert.match(markup, /已连接/);
+  assert.match(markup, /1 人在房间/);
+  const chatIndex = markup.indexOf('聊天');
+  const voiceIndex = markup.indexOf('语音');
+  assert.ok(chatIndex >= 0 && voiceIndex > chatIndex, '聊天应在语音之前');
+  assert.match(markup, /aria-selected="true"[^>]*>[\s\S]*?聊天/);
+});
+
+test('观看端有历史消息时显示「加入前的消息」分隔，且按在线人数显示房间人数', () => {
+  const ts = new Date(2026, 0, 2, 9, 5).getTime();
+  const markup = render({
+    role: 'viewer',
+    localPeerId: 'peer-self',
+    peerProfiles: {
+      'peer-host': { name: '小鱼', avatar: '🦊' },
+      'peer-two': { name: '访客-2048', avatar: '🐼' },
+    },
+    messages: [{ id: 'm1', fromPeerId: 'peer-host', ts, text: '历史消息' }],
+  });
+  assert.match(markup, /加入前的消息/);
+  assert.match(markup, /3 人在房间/);
+});
+
+test('自己的消息昵称旁带「你」标签', () => {
+  const ts = new Date(2026, 0, 2, 9, 5).getTime();
+  const markup = render({
+    role: 'sender',
+    localPeerId: 'peer-self',
+    localProfile: { name: '小鱼', avatar: '🐳' },
+    messages: [{ id: 'm1', fromPeerId: 'peer-self', ts, text: '我发的' }],
+  });
+  assert.match(markup, /小鱼[\s\S]*?>你</);
 });
 test('formatClock 无效时间返回空串，并对时分补零', () => {
   assert.equal(formatClock(Number.NaN), '');

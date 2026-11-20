@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Headphones, MessageCircle, Mic, MicOff, PhoneOff, Send, Volume2, X } from 'lucide-react';
+import { Headphones, MessageCircle, Mic, MicOff, PhoneOff, Send, Volume2, X } from 'lucide-react';
 import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 import { describeVoiceStatus } from '../../services/voice/voiceCore';
 import type { LocalProfile } from '../../services/profile/localProfile';
@@ -18,7 +18,6 @@ export interface ChatPanelProps {
   connected: boolean;
   messages: ChatPanelMessage[];
   onSend: (text: string) => void;
-  onExport: () => void;
   /** 收起右侧互动卡，回到只有主卡的布局。 */
   onClose?: () => void;
   /** 面板已挂载但连接还没起来时给一句说明。 */
@@ -150,7 +149,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   connected,
   messages,
   onSend,
-  onExport,
   onClose,
   connectingHint,
   voice,
@@ -160,10 +158,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   className = '',
 }) => {
   const [draft, setDraft] = useState('');
-  // 有真实语音通道时按视觉稿默认落在「语音」，否则保持聊天（也方便无 voice 的静态测试）。
-  const [activeTab, setActiveTab] = useState<'chat' | 'voice'>(voice ? 'voice' : 'chat');
+  // 聊天是主入口：默认落在「聊天」，语音始终需要用户主动点「加入语音」。
+  const [activeTab, setActiveTab] = useState<'chat' | 'voice'>('chat');
   const listRef = useRef<HTMLDivElement | null>(null);
   const isViewer = role === 'viewer';
+  // 房主即使还没有观众（没有 open 的 room 连接）也能先留言：消息先写本地历史，
+  // 观众加入时由房主的聊天历史快照补齐。观看端仍然只有连通后才能发。
+  const canCompose = connected || !isViewer;
+  // 「N 人在房间」按当前在线人数算：自己 + peerProfiles 里除自己外的成员。
+  const roomMemberCount = 1 + Object.keys(peerProfiles ?? {}).filter((peerId) => peerId !== localPeerId).length;
 
   useEffect(() => {
     const el = listRef.current;
@@ -182,29 +185,19 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             <p className="text-[15px] font-extrabold tracking-tight text-slate-800">互动</p>
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
               <span className={`h-1.5 w-1.5 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-400'}`} />
-              {connected ? '已连接' : '连接中'}
+              {connected ? '已连接' : isViewer ? '连接中' : '等待观众'}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">聊天与语音独立于画面</p>
+          <p className="mt-0.5 text-xs text-slate-500">{roomMemberCount} 人在房间</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={onExport}
-            disabled={messages.length === 0}
-            aria-label="导出聊天记录"
-            title="导出聊天记录 (.txt)"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-control text-slate-500 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Download size={16} />
-          </button>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
               aria-label="收起聊天"
               title="收起聊天"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-control text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-control text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
             >
               <X size={16} />
             </button>
@@ -213,23 +206,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       </div>
 
       <div className="mx-3.5 mt-3 flex gap-1.5 rounded-full bg-brand-50 p-1.5" role="tablist" aria-label="互动类型">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'voice'}
-          onClick={() => setActiveTab('voice')}
-          className={`inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
-            activeTab === 'voice' ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500 hover:bg-white/60'
-          }`}
-        >
-          <Headphones size={13} />
-          语音
-          <span className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-bold leading-none ${
-            activeTab === 'voice' ? 'bg-brand-600 text-white' : 'bg-white text-slate-500 ring-1 ring-slate-200'
-          }`}>
-            {voice?.joined ? (voice.muted ? '静音' : '通话中') : '未加入'}
-          </span>
-        </button>
         <button
           type="button"
           role="tab"
@@ -247,19 +223,41 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             {messages.length}
           </span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'voice'}
+          onClick={() => setActiveTab('voice')}
+          className={`inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
+            activeTab === 'voice' ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500 hover:bg-white/60'
+          }`}
+        >
+          <Headphones size={13} />
+          语音
+          <span className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-bold leading-none ${
+            activeTab === 'voice' ? 'bg-brand-600 text-white' : 'bg-white text-slate-500 ring-1 ring-slate-200'
+          }`}>
+            {voice?.joined ? (voice.muted ? '静音' : '通话中') : '未加入'}
+          </span>
+        </button>
       </div>
 
       {activeTab === 'chat' ? (
         <>
           <div ref={listRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="tabpanel" aria-label="聊天记录">
+            {isViewer && messages.length > 0 && (
+              <div className="flex justify-center">
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-[11.5px] font-medium text-slate-500">加入前的消息</span>
+              </div>
+            )}
             {messages.length === 0 ? (
               <div className="flex h-full min-h-48 flex-col items-center justify-center gap-2 px-6 text-center">
                 <div className="mb-1 inline-flex h-14 w-14 items-center justify-center rounded-full bg-brand-50 text-brand-600/70">
                   <MessageCircle size={22} />
                 </div>
-                <p className="text-sm font-bold text-slate-700">{connected ? '还没有消息' : '聊天尚未连接'}</p>
+                <p className="text-sm font-bold text-slate-700">{canCompose ? '还没有消息' : '聊天尚未连接'}</p>
                 <p className="max-w-52 text-xs leading-relaxed text-slate-400">
-                  {connected ? '在下方输入框发第一条消息，对方即可收到。' : connectingHint ?? '连接建立后即可发送消息。'}
+                  {canCompose ? '在下方输入框发第一条消息，对方即可收到。' : connectingHint ?? '连接建立后即可发送消息。'}
                 </p>
               </div>
             ) : (
@@ -273,7 +271,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 );
                 const avatarTone = mine ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700';
                 return (
-                  <div key={message.id} className={`flex items-start gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
+                  <div key={message.id} className={`flex animate-pop-in items-start gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
                     <span
                       aria-hidden="true"
                       className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${avatarTone}`}
@@ -281,8 +279,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       {avatar}
                     </span>
                     <div className={`min-w-0 max-w-chat-bubble ${mine ? 'text-right' : 'text-left'}`}>
-                      <div className={`flex items-center gap-2 px-1 text-[11px] text-slate-400 ${mine ? 'justify-end' : ''}`}>
+                      <div className={`flex items-center gap-1.5 px-1 text-[11px] text-slate-400 ${mine ? 'justify-end' : ''}`}>
                         <span className="max-w-40 truncate font-medium">{authorLabel}</span>
+                        {mine && (
+                          <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-600">你</span>
+                        )}
                         <span className="tabular-nums">{formatClock(message.ts)}</span>
                       </div>
                       <div
@@ -302,22 +303,22 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
 
           <div className="border-t border-slate-100 p-3">
-            <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-[#f6f8fb] p-1 pl-3.5 transition-shadow focus-within:ring-2 focus-within:ring-brand-100">
+            <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-[#f6f8fb] p-1 pl-3.5 transition-shadow focus-within:border-brand-300 focus-within:ring-2 focus-within:ring-brand-300">
               <input
                 value={draft}
                 onChange={handleDraftChange.bind(null, setDraft)}
                 onKeyDown={handleDraftKeyDown.bind(null, draft, onSend, setDraft)}
                 maxLength={2000}
-                disabled={!connected}
-                placeholder={connected ? '输入消息，回车发送' : '连接后即可聊天'}
+                disabled={!canCompose}
+                placeholder={canCompose ? '输入消息，回车发送' : '连接后即可聊天'}
                 className="min-w-0 flex-1 bg-transparent py-2 text-[13px] text-slate-800 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60"
               />
               <button
                 type="button"
                 onClick={submitChatDraft.bind(null, draft, onSend, setDraft)}
-                disabled={!connected || draft.trim().length === 0}
+                disabled={!canCompose || draft.trim().length === 0}
                 aria-label="发送"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Send size={15} />
               </button>

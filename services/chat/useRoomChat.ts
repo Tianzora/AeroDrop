@@ -11,7 +11,6 @@ export interface RoomChatUi {
   onToggle: () => void;
   onClose: () => void;
   onSend: (text: string) => void;
-  onExport: () => void;
 }
 
 export interface UseRoomChatOptions {
@@ -27,6 +26,10 @@ export interface RoomChatApi {
   reset: (role: 'sender' | 'viewer') => void;
   setLocalPeerId: (peerId: string) => void;
   setRole: (role: 'sender' | 'viewer') => void;
+  /** 读取当前本地聊天历史（房主给晚加入观众发快照时用）。 */
+  getHistory: () => ChatMessage[];
+  /** 合并房主发来的历史快照；返回新增条数。 */
+  mergeHistory: (messages: readonly ChatMessage[]) => number;
   /** 向所有 open 的 room 连接广播共享槽控制帧；返回是否至少发给一条连接。 */
   sendControl: (message: unknown) => boolean;
 }
@@ -131,16 +134,19 @@ export function sendRoomControl(
   return true;
 }
 
-/** 向所有 open 的房间连接广播一条消息；本地历史由 ChatSession.compose 写入。 */
+/**
+ * 向所有 open 的房间连接广播一条消息；本地历史由 ChatSession.compose 写入。
+ * 没有观众时也照常写入本地历史（房主可先留言，晚加入者由历史快照补齐）。
+ */
 export function sendRoomChatText(
   session: ChatSession | null,
   connections: readonly RoomChatAttachment[],
   text: string,
 ): RoomChatSendResult {
-  const openConnections = connections.filter((item) => item.conn.open);
-  if (openConnections.length === 0) return 'not-connected';
   const message = session?.compose(text) ?? null;
   if (!message) return 'invalid';
+  const openConnections = connections.filter((item) => item.conn.open);
+  if (openConnections.length === 0) return 'sent';
   openConnections.forEach((item) => {
     try {
       item.conn.send(message);
@@ -206,7 +212,7 @@ export function useRoomChat({ onNotify, onControl }: UseRoomChatOptions = {}): R
     setConnected(false);
     setRoleState(nextRole);
     setMessages([]);
-    // 新房间默认收起互动卡，等用户在主卡里点「加入聊天房间」再展开。
+    // 新房间默认收起互动卡，等用户在主卡里点「互动」再展开。
     setOpen(false);
   }, []);
 
@@ -223,25 +229,14 @@ export function useRoomChat({ onNotify, onControl }: UseRoomChatOptions = {}): R
     return sendRoomControl(connectionsRef.current, message);
   }, []);
 
-  const exportTranscript = useCallback(() => {
-    const text = sessionRef.current?.exportTranscript() ?? '';
-    if (!text) {
-      onNotify?.('没有可导出的聊天记录', 'info');
-      return;
-    }
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `aerodrop-chat-${Date.now()}.txt`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }, [onNotify]);
-
   const setLocalPeerId = useCallback((peerId: string) => {
     sessionRef.current?.setLocalPeerId(peerId);
+  }, []);
+
+  const getHistory = useCallback(() => sessionRef.current?.getMessages() ?? [], []);
+
+  const mergeHistory = useCallback((history: readonly ChatMessage[]) => {
+    return sessionRef.current?.mergeHistory(history) ?? 0;
   }, []);
 
   const ui = useMemo<RoomChatUi>(
@@ -253,10 +248,18 @@ export function useRoomChat({ onNotify, onControl }: UseRoomChatOptions = {}): R
       onToggle: () => setOpen((prev) => !prev),
       onClose: () => setOpen(false),
       onSend: send,
-      onExport: exportTranscript,
     }),
-    [role, open, connected, messages, send, exportTranscript]
+    [role, open, connected, messages, send]
   );
 
-  return { ui, attachRoomConnection, reset, setLocalPeerId, setRole: setRoleState, sendControl };
+  return {
+    ui,
+    attachRoomConnection,
+    reset,
+    setLocalPeerId,
+    setRole: setRoleState,
+    getHistory,
+    mergeHistory,
+    sendControl,
+  };
 }

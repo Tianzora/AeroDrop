@@ -42,7 +42,6 @@ const baseProps: React.ComponentProps<typeof ScreenShareUI> = {
     onToggle: () => {},
     onClose: () => {},
     onSend: () => {},
-    onExport: () => {},
   },
   qualityLabels: { high: '高清', medium: '标清', low: '流畅' },
   remoteQuality: 'high' as const,
@@ -348,16 +347,33 @@ test('容量：保留实际观看人数，但不再展示建议人数/上限文�
     maxViewerCount: 6,
   });
 
-  assert.match(markup, /5 人观看/);
+  assert.match(markup, /5 位观众正在观看/);
   assert.doesNotMatch(markup, /建议 4 人同时观看（依网络），最多 6 人/);
   assert.doesNotMatch(markup, /超过建议人数/);
 });
 
-test('未开始时不再展示建议人数，且不渲染共享链接卡片', () => {
-  const markup = render({ recommendedViewerCount: 4, maxViewerCount: 6 });
+test('落地页不渲染共享链接卡片，进房未开始时链接条常驻', () => {
+  const landing = render({ recommendedViewerCount: 4, maxViewerCount: 6 });
+  assert.doesNotMatch(landing, /建议 4 人同时观看（依网络），最多 6 人/);
+  assert.doesNotMatch(landing, /复制分享链接/);
 
-  assert.doesNotMatch(markup, /建议 4 人同时观看（依网络），最多 6 人/);
-  assert.doesNotMatch(markup, /复制分享链接/);
+  const idleInRoom = render({
+    roomRetained: true,
+    shareLink: 'https://example.com/#/screen-share?view=AERO-abc',
+  });
+  assert.match(idleInRoom, /实时链接/);
+  assert.match(idleInRoom, /复制分享链接/);
+  assert.match(idleInRoom, /分享给好友即可加入/);
+});
+
+test('观看态也显示实时链接，副文案说明正在观看', () => {
+  const markup = render({
+    targetSharerId: 'AERO-abc',
+    shareLink: 'https://example.com/#/screen-share?view=AERO-abc',
+  });
+  assert.match(markup, /实时链接/);
+  assert.match(markup, /你正在观看对方的屏幕/);
+  assert.match(markup, /复制分享链接/);
 });
 
 test('续期连续失败：保持绿色 LIVE 的同时给出过期风险提示', () => {
@@ -392,7 +408,8 @@ test('未开始时保留引导头部与开始按钮', () => {
 
   assert.match(markup, /屏幕共享/);
   assert.match(markup, /开始共享屏幕/);
-  assert.match(markup, /与其他设备实时共享您的屏幕内容/);
+  assert.match(markup, /还没有开始共享/);
+  assert.match(markup, /点下方「开始共享」，把当前屏幕分享给其他设备/);
   assert.doesNotMatch(markup, /停止共享/);
 });
 
@@ -555,7 +572,8 @@ test('观众端错误终态只留重试/取消，不冒出发送端的「开始�
   assert.match(markup, /观看屏幕/);
   assert.match(markup, /重试连接/);
   assert.doesNotMatch(markup, /开始共享屏幕/);
-  assert.doesNotMatch(markup, /与其他设备实时共享您的屏幕内容/);
+  assert.doesNotMatch(markup, /还没有开始共享/);
+  assert.doesNotMatch(markup, /点下方「开始共享」/);
 });
 
 test('房号过期卡说明「重新开始共享」会断开现有观众', () => {
