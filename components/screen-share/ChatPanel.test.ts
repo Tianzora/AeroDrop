@@ -26,6 +26,8 @@ test('聊天以页面内嵌面板渲染，不再出现右下角悬浮入口', ()
   assert.match(markup, /正在建立聊天通道/);
   assert.doesNotMatch(markup, /aria-label="打开聊天"/);
   assert.doesNotMatch(markup, /fixed bottom-4 right-4/);
+  // 展开/收起只由共享卡右上角唯一的「互动」按钮承担，面板内不再放第二个收起控件。
+  assert.doesNotMatch(markup, /收起聊天/);
 });
 
 test('观看端未连接时禁用输入并展示连接提示', () => {

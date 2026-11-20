@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Headphones, MessageCircle, Mic, MicOff, PhoneOff, Send, Volume2, X } from 'lucide-react';
+import { Headphones, MessageCircle, Mic, MicOff, PhoneOff, Send, Volume2 } from 'lucide-react';
 import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 import { describeVoiceStatus } from '../../services/voice/voiceCore';
 import type { LocalProfile } from '../../services/profile/localProfile';
@@ -18,8 +18,6 @@ export interface ChatPanelProps {
   connected: boolean;
   messages: ChatPanelMessage[];
   onSend: (text: string) => void;
-  /** 收起右侧互动卡，回到只有主卡的布局。 */
-  onClose?: () => void;
   /** 面板已挂载但连接还没起来时给一句说明。 */
   connectingHint?: string;
   /** 房间语音：与聊天同卡，语音页接真实麦克风控件。 */
@@ -153,7 +151,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   connected,
   messages,
   onSend,
-  onClose,
   connectingHint,
   voice,
   localPeerId = null,
@@ -193,19 +190,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             </span>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">{roomMemberCount} 人在房间</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="收起聊天"
-              title="收起聊天"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-control text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
-            >
-              <X size={16} />
-            </button>
-          )}
         </div>
       </div>
 
@@ -322,9 +306,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 onClick={submitChatDraft.bind(null, draft, onSend, setDraft)}
                 disabled={isChatSendDisabled(canCompose, draft)}
                 aria-label="发送"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-white disabled:hover:bg-slate-300"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 p-0 leading-none text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-white disabled:hover:bg-slate-300"
               >
-                <Send size={15} />
+                <Send size={16} strokeWidth={2} />
               </button>
             </div>
           </div>

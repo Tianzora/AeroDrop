@@ -232,6 +232,7 @@ test('他人共享中提供顶替共享；顶替需先确认，本端不出现�
   });
   assert.match(markup, /顶替共享/);
   assert.match(markup, /结束并离开/);
+  assert.equal((markup.match(/结束并离开/g) ?? []).length, 1);
   assert.doesNotMatch(markup, /停止观看/);
   assert.doesNotMatch(markup, /重新观看/);
   assert.doesNotMatch(markup, />\s*停止共享\s*</);
@@ -404,15 +405,37 @@ test('信令未就绪时不叠续期提示：那一刻更该说的是链接暂�
 });
 
 test('未开始时保留引导头部与开始按钮', () => {
-  const markup = render();
+  const markup = render({ onJoinAsViewer: () => {} });
 
   assert.match(markup, /屏幕共享/);
   assert.match(markup, /开始共享屏幕/);
   assert.match(markup, /还没有开始共享/);
   assert.match(markup, /点下方「开始共享」，把当前屏幕分享给其他设备/);
+  // 未开始也能以观看者身份加入房间（进入等待对方共享的态）。
+  assert.match(markup, /我是观看者 · 加入房间/);
   assert.doesNotMatch(markup, /停止共享/);
   // 观看者视图只由真实链接/观众进入，不再提供手动预览入口。
   assert.doesNotMatch(markup, /以观看者身份预览/);
+});
+
+test('观看端等待共享：保留舞台并提示对方还没开始，不显示画质与开始按钮', () => {
+  const markup = render({
+    targetSharerId: 'AERO-abc',
+    viewerWaitingForShare: true,
+    shareLink: 'https://example.com/#/screen-share?view=AERO-abc',
+  });
+
+  assert.match(markup, /观看屏幕/);
+  assert.match(markup, /已进入房间，等待对方开始共享/);
+  assert.match(markup, /已在房间中，等待共享开始/);
+  assert.match(markup, /等待中/);
+  assert.match(markup, /对方还没有开始共享，正在等待…/);
+  assert.match(markup, /结束并离开/);
+  assert.doesNotMatch(markup, /开始共享屏幕/);
+  assert.doesNotMatch(markup, /画质/);
+  // 观看端等待态只允许一个舞台与一个离开按钮，不能叠出房主的空闲卡。
+  assert.doesNotMatch(markup, /还没有人共享屏幕/);
+  assert.equal((markup.match(/结束并离开/g) ?? []).length, 1);
 });
 
 test('共享中同时提供停止共享（保留房间）与结束并离开（closeRoom）', () => {

@@ -25,6 +25,11 @@ export interface ViewerCallEndInput {
   receivedStream: boolean;
   /** 观众→分享端的数据通道是否曾经 open（open 过说明不是被名额挡下的）。 */
   dataChannelOpened: boolean;
+  /**
+   * 房主已在房间但还没开始共享：分享端收到媒体 call 后发现没有本地流，会先回
+   * share-not-started 再关 call。此时观众应停在「等待共享开始」，不能按断链重连或超时。
+   */
+  hostWaiting?: boolean;
   /** 结束前收到过信令层的限流拒绝：连接压根没建起来，和「名额满了」是两回事。 */
   rateLimited?: boolean;
   /**
@@ -51,6 +56,7 @@ export type ViewerCallEndOutcome =
   | 'share-ended'
   | 'share-full'
   | 'manual-stop'
+  | 'waiting-for-share'
   | 'rate-limited'
   | 'sharer-unavailable'
   | 'media-failed'
@@ -63,6 +69,7 @@ export const planViewerCallEndOutcome = ({
   shareFull,
   receivedStream,
   dataChannelOpened,
+  hostWaiting = false,
   rateLimited = false,
   sharerUnavailable = false,
   transportFailed = false,
@@ -71,6 +78,9 @@ export const planViewerCallEndOutcome = ({
   if (shareEnded) return 'share-ended';
   if (shareFull) return 'share-full';
   if (manualStop) return 'manual-stop';
+  // 房主在房间但还没开始共享：这是合法等待态，不是断链；必须排在限流/满员推断前，
+  // 否则会被误判成重连并最终报 20s 超时。
+  if (hostWaiting && !receivedStream) return 'waiting-for-share';
   // 限流优先于满员推断：等窗口过去就能连上，跟「名额满了」是相反的行动。
   if (rateLimited && !receivedStream) return 'rate-limited';
   // 分享者不在线也优先于满员推断：死链/重建窗口/首帧前 ICE 失败时，名额满不满无从谈起，
