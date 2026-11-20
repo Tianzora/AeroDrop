@@ -157,14 +157,14 @@ test('观看态：状态与画质叠进播放器，使用自绘控件条', () =>
   const markup = render({ isViewing: true, targetSharerId: 'sharer-1' });
 
   assert.match(markup, /观看屏幕/);
-  assert.match(markup, /实时观看对方共享的屏幕内容/);
+  assert.match(markup, /正在观看对方的屏幕/);
   assert.match(markup, /正在观看/);
   assert.match(markup, /画质 高清/);
-  // 观看端不做任何共享控制：没有「停止观看 / 重新观看 / 开始共享」，只保留播放器自绘控件。
+  // 观看端不做共享控制：没有「停止观看 / 重新观看 / 开始共享」，只保留播放器自绘控件 + 结束离开。
   assert.doesNotMatch(markup, /停止观看/);
   assert.doesNotMatch(markup, /重新观看/);
   assert.doesNotMatch(markup, />\s*开始共享\s*</);
-  assert.doesNotMatch(markup, /结束并离开/);
+  assert.match(markup, /结束并离开/);
   assert.doesNotMatch(markup, /controls=""/);
   assert.match(markup, /aria-label="暂停"/);
   assert.match(markup, /aria-label="静音"/);

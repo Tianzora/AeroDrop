@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Headphones, MessageCircle, Mic, MicOff, PhoneOff, Send, Volume2, WifiOff, X } from 'lucide-react';
+import { Download, Headphones, MessageCircle, Mic, MicOff, PhoneOff, Send, Volume2, X } from 'lucide-react';
 import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 import { describeVoiceStatus } from '../../services/voice/voiceCore';
 import type { LocalProfile } from '../../services/profile/localProfile';
@@ -107,21 +107,35 @@ export const resolveAuthor = (
   return { mine: false, name: fallback, avatar: fallback.slice(0, 1) };
 };
 
-export const MemberRow: React.FC<{ avatar: string; name: string; isSelf?: boolean }> = ({
+export const MemberRow: React.FC<{ avatar: string; name: string; isSelf?: boolean; state?: string; active?: boolean }> = ({
   avatar,
   name,
   isSelf,
+  state,
+  active,
 }) => (
-  <div className="flex items-center gap-2">
+  <div className="flex items-center gap-2.5 rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-2.5">
     <span
       aria-hidden="true"
-      className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-sm"
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-base ring-1 ring-slate-100"
     >
       {avatar}
     </span>
-    <span className="min-w-0 max-w-40 truncate text-xs font-semibold text-slate-700">{name}</span>
-    {isSelf && (
-      <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold text-brand-700">你</span>
+    <div className="min-w-0 flex-1">
+      <div className="flex items-center gap-1.5">
+        <span className="min-w-0 max-w-40 truncate text-[13.5px] font-bold text-slate-700">{name}</span>
+        {isSelf && (
+          <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10.5px] font-bold text-brand-600">你</span>
+        )}
+      </div>
+      {state && <p className="mt-0.5 truncate text-[11.5px] text-slate-400">{state}</p>}
+    </div>
+    {active && (
+      <span className="inline-flex h-4 shrink-0 items-end gap-0.5" aria-hidden="true">
+        <span className="h-2 w-[3px] rounded-full bg-green-500" />
+        <span className="h-4 w-[3px] rounded-full bg-green-500" />
+        <span className="h-3 w-[3px] rounded-full bg-green-500" />
+      </span>
     )}
   </div>
 );
@@ -146,7 +160,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   className = '',
 }) => {
   const [draft, setDraft] = useState('');
-  const [activeTab, setActiveTab] = useState<'chat' | 'voice'>('chat');
+  // 有真实语音通道时按视觉稿默认落在「语音」，否则保持聊天（也方便无 voice 的静态测试）。
+  const [activeTab, setActiveTab] = useState<'chat' | 'voice'>(voice ? 'voice' : 'chat');
   const listRef = useRef<HTMLDivElement | null>(null);
   const isViewer = role === 'viewer';
 
@@ -161,20 +176,16 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       className={`flex h-full min-h-96 flex-col overflow-hidden rounded-card border border-slate-100 bg-white shadow-card transition-colors ${className}`}
       aria-label="房间聊天"
     >
-      <div className="flex items-start gap-3 border-b border-slate-100 px-4 py-3.5">
-        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-brand-50 text-brand-600 ring-1 ring-brand-100" aria-hidden="true">
-          <MessageCircle size={17} />
-        </span>
+      <div className="flex items-start gap-2 border-b border-slate-100 px-4 py-3.5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <p className="text-sm font-semibold text-slate-900">互动</p>
-            <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-xs text-slate-500 ring-1 ring-slate-100">
+            <p className="text-[15px] font-extrabold tracking-tight text-slate-800">互动</p>
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
               <span className={`h-1.5 w-1.5 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-400'}`} />
-              {connected ? '已连接' : '未连接'}
-              {!connected && <WifiOff size={12} className="opacity-60" />}
+              {connected ? '已连接' : '连接中'}
             </span>
           </div>
-          <p className="mt-1 text-xs text-slate-400">聊天与语音独立于画面</p>
+          <p className="mt-0.5 text-xs text-slate-500">聊天与语音独立于画面</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
@@ -201,37 +212,39 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         </div>
       </div>
 
-      <div className="mx-3 my-2 flex gap-1 rounded-full bg-slate-100 p-1" role="tablist" aria-label="互动类型">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'chat'}
-          onClick={() => setActiveTab('chat')}
-          className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
-            activeTab === 'chat'
-              ? 'bg-white text-brand-700 shadow-sm'
-              : 'text-slate-500 hover:bg-white/60'
-          }`}
-        >
-          聊天
-          <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1.5 py-0.5 text-xs leading-none text-white">
-            {messages.length}
-          </span>
-        </button>
+      <div className="mx-3.5 mt-3 flex gap-1.5 rounded-full bg-brand-50 p-1.5" role="tablist" aria-label="互动类型">
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'voice'}
           onClick={() => setActiveTab('voice')}
-          className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
-            activeTab === 'voice'
-              ? 'bg-white text-brand-700 shadow-sm'
-              : 'text-slate-500 hover:bg-white/60'
+          className={`inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
+            activeTab === 'voice' ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500 hover:bg-white/60'
           }`}
         >
+          <Headphones size={13} />
           语音
-          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-xs font-semibold leading-none text-slate-500">
+          <span className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-bold leading-none ${
+            activeTab === 'voice' ? 'bg-brand-600 text-white' : 'bg-white text-slate-500 ring-1 ring-slate-200'
+          }`}>
             {voice?.joined ? (voice.muted ? '静音' : '通话中') : '未加入'}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'chat'}
+          onClick={() => setActiveTab('chat')}
+          className={`inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
+            activeTab === 'chat' ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500 hover:bg-white/60'
+          }`}
+        >
+          <MessageCircle size={13} />
+          聊天
+          <span className={`inline-flex min-w-4 items-center justify-center rounded-full px-1.5 py-0.5 text-[10.5px] leading-none ${
+            activeTab === 'chat' ? 'bg-brand-600 text-white' : 'bg-white text-slate-500 ring-1 ring-slate-200'
+          }`}>
+            {messages.length}
           </span>
         </button>
       </div>
@@ -241,11 +254,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           <div ref={listRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="tabpanel" aria-label="聊天记录">
             {messages.length === 0 ? (
               <div className="flex h-full min-h-48 flex-col items-center justify-center gap-2 px-6 text-center">
-                <div className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-slate-50 text-slate-300 ring-1 ring-slate-100">
-                  <MessageCircle size={20} />
+                <div className="mb-1 inline-flex h-14 w-14 items-center justify-center rounded-full bg-brand-50 text-brand-600/70">
+                  <MessageCircle size={22} />
                 </div>
-                <p className="text-sm font-semibold text-slate-600">{connected ? '还没有消息' : '聊天尚未连接'}</p>
-                <p className="max-w-48 text-xs leading-relaxed text-slate-400">
+                <p className="text-sm font-bold text-slate-700">{connected ? '还没有消息' : '聊天尚未连接'}</p>
+                <p className="max-w-52 text-xs leading-relaxed text-slate-400">
                   {connected ? '在下方输入框发第一条消息，对方即可收到。' : connectingHint ?? '连接建立后即可发送消息。'}
                 </p>
               </div>
@@ -268,15 +281,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       {avatar}
                     </span>
                     <div className={`min-w-0 max-w-chat-bubble ${mine ? 'text-right' : 'text-left'}`}>
-                      <div className={`flex items-center gap-2 px-1 text-xs text-slate-400 ${mine ? 'justify-end' : ''}`}>
-                        <span className="max-w-40 truncate">{authorLabel}</span>
-                        <span>{formatClock(message.ts)}</span>
+                      <div className={`flex items-center gap-2 px-1 text-[11px] text-slate-400 ${mine ? 'justify-end' : ''}`}>
+                        <span className="max-w-40 truncate font-medium">{authorLabel}</span>
+                        <span className="tabular-nums">{formatClock(message.ts)}</span>
                       </div>
                       <div
-                        className={`mt-0.5 w-fit whitespace-pre-wrap break-words rounded-control px-3 py-2 text-sm ${
+                        className={`mt-1 w-fit whitespace-pre-wrap break-words px-3.5 py-2.5 text-[13px] leading-[1.55] ${
                           mine
-                            ? 'ml-auto bg-brand-600 text-white'
-                            : 'bg-slate-100 text-slate-800'
+                            ? 'ml-auto rounded-2xl rounded-br-md bg-brand-600 text-white'
+                            : 'rounded-2xl rounded-bl-md bg-[#f1f5f9] text-slate-800'
                         }`}
                       >
                         {message.text}
@@ -288,52 +301,55 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2 border-t border-slate-100 p-3">
-            <input
-              value={draft}
-              onChange={handleDraftChange.bind(null, setDraft)}
-              onKeyDown={handleDraftKeyDown.bind(null, draft, onSend, setDraft)}
-              maxLength={2000}
-              disabled={!connected}
-              placeholder={connected ? '输入消息，回车发送' : '连接后即可聊天'}
-              className="min-w-0 flex-1 rounded-full bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 outline-none ring-1 ring-slate-200 placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60"
-            />
-            <button
-              type="button"
-              onClick={submitChatDraft.bind(null, draft, onSend, setDraft)}
-              disabled={!connected || draft.trim().length === 0}
-              aria-label="发送"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-brand-600 text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Send size={16} />
-            </button>
+          <div className="border-t border-slate-100 p-3">
+            <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-[#f6f8fb] p-1 pl-3.5 transition-shadow focus-within:ring-2 focus-within:ring-brand-100">
+              <input
+                value={draft}
+                onChange={handleDraftChange.bind(null, setDraft)}
+                onKeyDown={handleDraftKeyDown.bind(null, draft, onSend, setDraft)}
+                maxLength={2000}
+                disabled={!connected}
+                placeholder={connected ? '输入消息，回车发送' : '连接后即可聊天'}
+                className="min-w-0 flex-1 bg-transparent py-2 text-[13px] text-slate-800 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60"
+              />
+              <button
+                type="button"
+                onClick={submitChatDraft.bind(null, draft, onSend, setDraft)}
+                disabled={!connected || draft.trim().length === 0}
+                aria-label="发送"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Send size={15} />
+              </button>
+            </div>
           </div>
         </>
       ) : (
-        <div role="tabpanel" aria-label="房间语音" className="flex min-h-0 flex-1 flex-col gap-4 px-5 py-5">
-          <div className="flex items-center gap-3">
-            <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-brand-50 text-brand-600">
-              <Headphones size={20} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-slate-900">房间语音</p>
-              <p className="text-xs leading-relaxed text-slate-500">
-                {voice
-                  ? describeVoiceStatus({
-                      joined: voice.joined,
-                      muted: voice.muted,
-                      remoteMemberCount: voice.remoteMemberCount,
-                      error: voice.error,
-                    })
-                  : '语音通道未接入'}
-              </p>
-            </div>
+        <div role="tabpanel" aria-label="房间语音" className="flex min-h-0 flex-1 flex-col gap-3 px-3.5 py-3.5">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400">语音成员</p>
+            <p className="truncate text-[11px] text-slate-400">
+              {voice
+                ? describeVoiceStatus({
+                    joined: voice.joined,
+                    muted: voice.muted,
+                    remoteMemberCount: voice.remoteMemberCount,
+                    error: voice.error,
+                  })
+                : '语音通道未接入'}
+            </p>
           </div>
 
           <div className="flex flex-col gap-2" aria-label="房间成员">
-            <MemberRow avatar={localProfile?.avatar ?? '🙂'} name={localProfile?.name ?? '我'} isSelf />
+            <MemberRow
+              avatar={localProfile?.avatar ?? '🙂'}
+              name={localProfile?.name ?? '我'}
+              isSelf
+              state={voice?.joined ? (voice.muted ? '已静音' : '通话中') : '未加入语音'}
+              active={Boolean(voice?.joined && !voice.muted)}
+            />
             {Object.entries(peerProfiles ?? {}).filter(([peerId]) => peerId !== localPeerId).map(([peerId, peer]) => (
-              <MemberRow key={peerId} avatar={peer.avatar} name={peer.name} />
+              <MemberRow key={peerId} avatar={peer.avatar} name={peer.name} state="房间成员" />
             ))}
           </div>
 
@@ -343,65 +359,67 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             </p>
           )}
 
-          {!voice?.joined ? (
-            <button
-              type="button"
-              onClick={() => void voice?.joinVoice()}
-              disabled={!voice}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-control bg-brand-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Mic size={16} />
-              加入语音
-            </button>
-          ) : (
-            <>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => void voice.toggleMute()}
-                  className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-control text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
-                    voice.muted
-                      ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  {voice.muted ? <MicOff size={16} /> : <Mic size={16} />}
-                  {voice.muted ? '取消静音' : '静音'}
-                </button>
-                <button
-                  type="button"
-                  onClick={voice.leaveVoice}
-                  aria-label="离开语音"
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-control border border-red-200 px-3 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
-                >
-                  <PhoneOff size={16} />
-                  离开
-                </button>
-              </div>
+          <div className="mt-auto">
+            {!voice?.joined ? (
+              <button
+                type="button"
+                onClick={() => void voice?.joinVoice()}
+                disabled={!voice}
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Mic size={16} />
+                加入语音
+              </button>
+            ) : (
+              <>
+                <div className="mb-3 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void voice.toggleMute()}
+                    className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
+                      voice.muted
+                        ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100'
+                        : 'bg-[#f1f5f9] text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {voice.muted ? <MicOff size={16} /> : <Mic size={16} />}
+                    {voice.muted ? '取消静音' : '静音'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={voice.leaveVoice}
+                    aria-label="离开语音"
+                    className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-red-200 px-3 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
+                  >
+                    <PhoneOff size={16} />
+                    离开
+                  </button>
+                </div>
 
-              <label className="flex flex-col gap-2 text-xs font-medium text-slate-600">
-                <span className="inline-flex items-center gap-1.5">
-                  <Volume2 size={14} className="text-slate-500" />
-                  对方音量
-                  <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
-                    {voice.volume}%
+                <label className="flex flex-col gap-2 rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-2.5 text-xs font-medium text-slate-600">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Volume2 size={14} className="text-slate-500" />
+                    对方音量
+                    <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
+                      {voice.volume}%
+                    </span>
                   </span>
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={200}
-                  step={10}
-                  value={voice.volume}
-                  onChange={(event) => voice.setVolume(Number(event.target.value))}
-                  aria-label="对方音量"
-                  className="h-2 w-full cursor-pointer accent-brand-600"
-                  style={{ accentColor: 'var(--color-brand-600)' }}
-                />
-                <span className="text-xs text-slate-400">调节对端播放音量 0–200%（不会改变对方麦克风）</span>
-              </label>
-            </>
-          )}
+                  <input
+                    type="range"
+                    min={0}
+                    max={200}
+                    step={10}
+                    value={voice.volume}
+                    onChange={(event) => voice.setVolume(Number(event.target.value))}
+                    aria-label="对方音量"
+                    className="h-2 w-full cursor-pointer accent-brand-600"
+                    style={{ accentColor: 'var(--color-brand-600)' }}
+                  />
+                  <span className="text-[11px] text-slate-400">调节对端播放音量 0–200%（不会改变对方麦克风）</span>
+                </label>
+              </>
+            )}
+          </div>
         </div>
       )}
     </aside>
