@@ -4,7 +4,7 @@ import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { ChatPanel, MemberRow, formatClock, handleDraftChange, handleDraftKeyDown, resolveAuthor, submitChatDraft } from './ChatPanel.tsx';
+import { ChatPanel, MemberRow, formatClock, handleDraftChange, handleDraftKeyDown, isChatSendDisabled, resolveAuthor, submitChatDraft } from './ChatPanel.tsx';
 import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 
 const baseProps: React.ComponentProps<typeof ChatPanel> = {
@@ -46,6 +46,19 @@ test('房主还没有观众时也能先留言，消息会先进本地历史', ()
   assert.match(markup, /还没有消息/);
   assert.doesNotMatch(markup, /<input[^>]*disabled=""/);
   assert.match(markup, /placeholder="输入消息，回车发送"/);
+});
+
+test('发送按钮空态禁用、有字才可用，且禁用时置灰', () => {
+  // 纯函数覆盖三种情况：可写 + 空、可写 + 有字、不可写 + 有字。
+  assert.equal(isChatSendDisabled(true, ''), true);
+  assert.equal(isChatSendDisabled(true, '   '), true);
+  assert.equal(isChatSendDisabled(true, '你好'), false);
+  assert.equal(isChatSendDisabled(false, '你好'), true);
+
+  const markup = render({ role: 'sender', connected: false, messages: [] });
+  assert.match(markup, /<button[^>]*disabled=""[^>]*aria-label="发送"/);
+  assert.match(markup, /disabled:bg-slate-300/);
+  assert.doesNotMatch(markup, /disabled:opacity-40/);
 });
 
 test('有消息时逐条渲染发送者、时间和文本，且不出现导出入口', () => {

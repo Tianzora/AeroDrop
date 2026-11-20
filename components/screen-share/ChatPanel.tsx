@@ -52,6 +52,10 @@ export const submitChatDraft = (
   setDraft('');
 };
 
+/** 空草稿或通道不可写时，发送按钮必须保持禁用（不静默吞消息）。 */
+export const isChatSendDisabled = (canCompose: boolean, draft: string): boolean =>
+  !canCompose || draft.trim().length === 0;
+
 export const handleDraftChange = (
   setDraft: (text: string) => void,
   event: React.ChangeEvent<HTMLInputElement>
@@ -316,9 +320,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <button
                 type="button"
                 onClick={submitChatDraft.bind(null, draft, onSend, setDraft)}
-                disabled={!canCompose || draft.trim().length === 0}
+                disabled={isChatSendDisabled(canCompose, draft)}
                 aria-label="发送"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-white disabled:hover:bg-slate-300"
               >
                 <Send size={15} />
               </button>

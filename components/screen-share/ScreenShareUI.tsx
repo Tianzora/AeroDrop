@@ -1166,9 +1166,6 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                       {shareRoomRetrySeconds} 秒后可重试
                     </span>
                   )}
-                  {!inRoomShell && (
-                    <span className="text-xs font-medium text-slate-400">以观看者身份预览</span>
-                  )}
                 </div>
               </>
             )}

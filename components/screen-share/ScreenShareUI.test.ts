@@ -411,6 +411,8 @@ test('未开始时保留引导头部与开始按钮', () => {
   assert.match(markup, /还没有开始共享/);
   assert.match(markup, /点下方「开始共享」，把当前屏幕分享给其他设备/);
   assert.doesNotMatch(markup, /停止共享/);
+  // 观看者视图只由真实链接/观众进入，不再提供手动预览入口。
+  assert.doesNotMatch(markup, /以观看者身份预览/);
 });
 
 test('共享中同时提供停止共享（保留房间）与结束并离开（closeRoom）', () => {
