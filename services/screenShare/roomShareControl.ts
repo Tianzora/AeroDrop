@@ -15,7 +15,9 @@ export type RoomShareControlMessage =
   | { type: 'share-request'; action: RoomShareRequestAction }
   | { type: 'share-state'; activeSharerId: string | null }
   /** 成员离房：房主据此清空 ShareSlot（离房者本人若正在共享）。 */
-  | { type: 'share-leave' };
+  | { type: 'share-leave' }
+  /** 房主结束整个房间：成员必须退出房间/聊天/语音，而不是只暂停共享。 */
+  | { type: 'room-closed' };
 
 export function isRoomShareControl(value: unknown): value is RoomShareControlMessage {
   if (!value || typeof value !== 'object') return false;
@@ -33,6 +35,9 @@ export function isRoomShareControl(value: unknown): value is RoomShareControlMes
   if (record.type === 'share-leave') {
     return true;
   }
+  if (record.type === 'room-closed') {
+    return true;
+  }
   return false;
 }
 
@@ -46,6 +51,11 @@ export function createRoomShareState(activeSharerId: string | null): RoomShareCo
 
 export function createRoomShareLeave(): RoomShareControlMessage {
   return { type: 'share-leave' };
+}
+
+/** 房主结束房间：成员据此走「房主离房」终态，保留不到房间/聊天。 */
+export function createRoomClosed(): RoomShareControlMessage {
+  return { type: 'room-closed' };
 }
 
 export interface RoomShareRequestPlan {

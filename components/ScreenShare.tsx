@@ -109,7 +109,7 @@ import { planShareRoomExpiryCheck } from '../services/screenShare/shareRoomExpir
 import { describeRetryCooldown } from '../services/screenShare/retryCooldown';
 import { createShareStartNotice } from '../services/screenShare/shareStartNotice';
 import { pauseActiveCallVideo, planRemoteShareEnded, planRestartScreenShare, planStopScreenShare } from '../services/screenShare/roomShareLifecycle';
-import { createRoomShareLeave, createRoomShareRequest, createRoomShareState, isRoomShareControl, planRoomShareRequest, type RoomShareRequestAction } from '../services/screenShare/roomShareControl';
+import { createRoomClosed, createRoomShareLeave, createRoomShareRequest, createRoomShareState, isRoomShareControl, planRoomShareRequest, type RoomShareRequestAction } from '../services/screenShare/roomShareControl';
 import { startBandwidthMonitoring as startRoomBandwidthMonitoring } from '../services/screenShare/bandwidthMonitor';
 
 interface ScreenShareProps {
@@ -117,16 +117,19 @@ interface ScreenShareProps {
   initialViewId?: string;
   /** 共享/观看/建连进行中时为 true：页面滑动据此禁用，避免误触切换页面中断画面 */
   onBusyChange?: (busy: boolean) => void;
+  /** 演示/窄容器：互动面板使用内联布局，而非视口 fixed 浮层。 */
+  interactionPanelMode?: 'floating' | 'inline';
 }
 
 type QualityLevel = ScreenShareQualityLevel;
 
 /** 远端共享结束的显式语义：stopped=只停共享，left=分享方离开页面/房间。 */
-type RemoteShareEndReason = 'stopped' | 'left';
+type RemoteShareEndReason = 'stopped' | 'left' | 'room-closed';
 
 const REMOTE_SHARE_END_LABELS: Record<RemoteShareEndReason, string> = {
   stopped: '共享方已停止共享',
   left: '共享方已离开页面，屏幕共享已结束',
+  'room-closed': '房主已结束房间',
 };
 
 import {
@@ -139,7 +142,7 @@ import {
   viewerMediaIsHealthy,
 } from '../services/screenShare/screenShareHelpers';
 
-export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initialViewId, onBusyChange }) => {
+export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initialViewId, onBusyChange, interactionPanelMode }) => {
   const [isSharing, setIsSharing] = useState(false);
   const [isViewing, setIsViewing] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
@@ -1709,14 +1712,18 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       // 不能再落成暂停占位（两条通道到达顺序不固定，这里让 ShareSlot 优先）。
       if (reason === 'stopped' && shareSlotKnownRef.current && activeSharerIdRef.current === null) return;
       // 观看者主动「停止观看」后，后续远端停共享不应把他从占位态拽回等待态。
-      if (isManualStopRef.current || remoteShareEndHandledRef.current) return;
+      // 手动停止后不再接受远端事件；但「房主结束房间」必须能覆盖先到的媒体 call close。
+      if (isManualStopRef.current) return;
+      if (remoteShareEndHandledRef.current && reason === 'stopped') return;
       remoteShareEndHandledRef.current = true;
       remoteShareEndedRef.current = true;
       const reasonLabel = REMOTE_SHARE_END_LABELS[reason];
       // 真实调用 plan：停共享只暂停画面并保留聊天；left = 房主离开，按终态全断。
-      const plan = planRemoteShareEnded({ peerLeavingRoom: reason === 'left' });
+      const plan = planRemoteShareEnded({ peerLeavingRoom: reason !== 'stopped' });
       if (plan.destroyPeer) {
-        stopViewing(false);
+        // 房主结束房间会把本端带离整个房间：必须连 target/roomHost/聊天一起清掉，
+        // 否则 UI 会残留「观看/可顶替」操作条，房间也已经不存在。
+        stopViewing(true);
         if (plan.clearPersistedSession) clearPersistedViewerSession();
         if (plan.closeRoomChat) chat.reset('viewer');
         setError(reasonLabel);
@@ -1907,6 +1914,9 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       if (data && data.type === 'share-ended') {
         const reason = data.reason === 'window_closed' ? 'left' : 'stopped';
         if (reason === 'left') {
+          // 媒体 call 可能先关闭并把 handled 置位；房主结束房间的显式帧必须仍然生效。
+          remoteShareEndHandledRef.current = false;
+          remoteShareEndedRef.current = false;
           handleRemoteShareEnded('left', { explicit: true });
         } else {
           // 明确的停共享控制帧：清除崩溃兜底计时器，并允许重新确认占位态
@@ -3006,6 +3016,13 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     }
     if (!isRoomShareControl(message)) return;
     const hostId = roomHostIdRef.current;
+    if (message.type === 'room-closed') {
+      // 结束房间和「停止共享」必须分开：走房主离房终态，销毁房间通道并清掉聊天/语音。
+      if (!isRoomHost() && hostId && sourcePeerId === hostId) {
+        handleRemoteShareEnded('room-closed', { explicit: true });
+      }
+      return;
+    }
     if (message.type === 'share-state') {
       // 只有房主广播的槽位快照可信；普通成员之间的伪造状态一律忽略。
       if (!isRoomHost() && hostId && sourcePeerId === hostId) {
@@ -3038,7 +3055,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       onNotification('共享已被其他成员接替，已转为观看', 'info');
     }
     broadcastShareState(plan.nextActiveSharerId);
-  }, [applyActiveSharer, broadcastShareState, chat.mergeHistory, chat.sendControl, isRoomHost, onNotification, stopLocalShareSilently]);
+  }, [applyActiveSharer, broadcastShareState, chat.mergeHistory, chat.sendControl, handleRemoteShareEnded, isRoomHost, onNotification, stopLocalShareSilently]);
 
   /**
    * 在房间内开始共享：有活跃房间时复用 room peer，不重建聊天/语音；空闲 action=start，
@@ -3252,16 +3269,28 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
   };
 
   /**
-   * 主持端「结束并离开」：closeRoom 全断，和「停止共享」（保留房间/聊天）不是一回事。
-   * 销毁 peer、撤销房号、断开所有观看者并清空本端聊天；页面卸载之外的主动离房走这里。
+   * 普通成员离开房间：只断开本端，房号、聊天和语音对其他成员继续存在。
+   * 离开前若正在共享，先把共享槽交还房主；不 revoke、不广播 window_closed。
    */
-  const endRoomAndLeave = () => {
-    // 离房前先把自己的共享交还槽位，再通知房主自己离开；房间/聊天随后才全断。
-    if (isSharingRef.current && !isRoomHost()) {
+  const leaveRoom = () => {
+    if (isSharingRef.current) {
       chat.sendControl(createRoomShareRequest('stop'));
+      stopLocalShareSilently(false);
     }
     if (roomHostIdRef.current && localPeerIdRef.current !== roomHostIdRef.current) {
       chat.sendControl(createRoomShareLeave());
+    }
+    stopViewing(true);
+  };
+
+  /**
+   * 房主「结束房间」：closeRoom 全断，和「停止共享」（保留房间/聊天）不是一回事。
+   * 销毁 peer、撤销房号、断开所有成员并清空本端聊天；页面卸载之外的房主结束房间走这里。
+   */
+  const endRoomAndLeave = () => {
+    if (!isRoomHost()) {
+      leaveRoom();
+      return;
     }
     peerSessionTokenRef.current += 1;
     peerInitFlightRef.current.reset();
@@ -3273,56 +3302,66 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       forgetScreenShareSessionProof(room);
     }
     // window_closed 在观看端等于房主离房（closeRoom），会触发全断而不是暂停等待。
-    broadcastShareEnded('window_closed');
-    if (sharerReconnectTimerRef.current) { clearTimeout(sharerReconnectTimerRef.current); sharerReconnectTimerRef.current = null; }
-    sharerReconnectAttemptsRef.current = 0;
-    sharerPeerRebuildsRef.current = 0;
-    sharerPeerOpenedAtRef.current = null;
-    sharerSignalingBrokenRef.current = false;
-    sharerFailureHandledRef.current = false;
-    shareRoomFailureRef.current = null;
-    shareRoomRenewalFailuresRef.current = 0;
-    shareRoomTimeoutsRef.current = 0;
-    setShareRoomRenewalWarning(false);
-    setShareRoomExpired(false);
-    setShareRoomRetryAt(null);
-    setSharerFailure(null);
-    releaseShareStream();
-    if (videoRef.current) videoRef.current.srcObject = null;
-    activeDataConnectionsRef.current.forEach((conn) => { try { conn.close(); } catch {} });
-    activeDataConnectionsRef.current = [];
-    viewerHeartbeatsRef.current = {};
-    activeCallsRef.current.forEach((call) => { try { call.close(); } catch {} });
-    activeCallsRef.current = [];
-    setViewerCount(0);
-    peerQualityLevelRef.current.clear();
-    setQualityLevel('high');
-    qualityLevelRef.current = 'high';
-    stopBandwidthMonitoring();
-    if (peerRef.current) { peerRef.current.destroy(); peerRef.current = null; }
-    chat.reset('sender');
-    isSharingRef.current = false;
-    activeSharerIdRef.current = null;
-    setActiveSharerId(null);
-    activeWatchedSharerRef.current = null;
-    localPeerIdRef.current = null;
-    setLocalPeerId(null);
-    setPeerProfiles({});
-    peerProfilesRef.current = {};
-    roomHostIdRef.current = null;
-    setIsSharing(false);
-    setIsViewing(false);
-    setIsConnecting(false);
-    setTargetSharerId(null);
-    markViewerSharePaused(false);
-    setViewerReconnecting(false);
-    setIsPeerReady(false);
-    setPeerId(null);
-    setCopied(false);
-    setError(null);
-    setHasBeenReady(false);
-    voice.reset();
-    onNotification('已结束共享并离开房间', 'info');
+    // 房主结束房间：先走 room 控制通道（成员即使没建质量通道也一定在线），再走旧的数据通道兜底。
+    const roomClosedDelivered = chat.sendControl(createRoomClosed());
+    // room 控制通道能送达就不要再发旧的 data 帧：两条通道乱序时，后到的
+    // window_closed 会把「房主结束房间」覆盖成「共享方离开页面」。
+    if (!roomClosedDelivered) broadcastShareEnded('window_closed');
+    // DataChannel.send 只是入队，紧跟着 destroy peer 会丢掉这两帧，成员就只看到媒体断开、
+    // 误判成「暂停」而不是「房主结束房间」。先给控制帧 300ms 排空，再拆房。
+    const finishEndRoom = () => {
+      if (sharerReconnectTimerRef.current) { clearTimeout(sharerReconnectTimerRef.current); sharerReconnectTimerRef.current = null; }
+      sharerReconnectAttemptsRef.current = 0;
+      sharerPeerRebuildsRef.current = 0;
+      sharerPeerOpenedAtRef.current = null;
+      sharerSignalingBrokenRef.current = false;
+      sharerFailureHandledRef.current = false;
+      shareRoomFailureRef.current = null;
+      shareRoomRenewalFailuresRef.current = 0;
+      shareRoomTimeoutsRef.current = 0;
+      setShareRoomRenewalWarning(false);
+      setShareRoomExpired(false);
+      setShareRoomRetryAt(null);
+      setSharerFailure(null);
+      releaseShareStream();
+      if (videoRef.current) videoRef.current.srcObject = null;
+      activeDataConnectionsRef.current.forEach((conn) => { try { conn.close(); } catch {} });
+      activeDataConnectionsRef.current = [];
+      viewerHeartbeatsRef.current = {};
+      activeCallsRef.current.forEach((call) => { try { call.close(); } catch {} });
+      activeCallsRef.current = [];
+      setViewerCount(0);
+      peerQualityLevelRef.current.clear();
+      setQualityLevel('high');
+      qualityLevelRef.current = 'high';
+      stopBandwidthMonitoring();
+      if (peerRef.current) { peerRef.current.destroy(); peerRef.current = null; }
+      chat.reset('sender');
+      isSharingRef.current = false;
+      activeSharerIdRef.current = null;
+      setActiveSharerId(null);
+      activeWatchedSharerRef.current = null;
+      localPeerIdRef.current = null;
+      setLocalPeerId(null);
+      setPeerProfiles({});
+      peerProfilesRef.current = {};
+      roomHostIdRef.current = null;
+      setIsSharing(false);
+      setIsViewing(false);
+      setIsConnecting(false);
+      setTargetSharerId(null);
+      markViewerSharePaused(false);
+      markViewerWaitingForShare(false);
+      setViewerReconnecting(false);
+      setIsPeerReady(false);
+      setPeerId(null);
+      setCopied(false);
+      setError(null);
+      setHasBeenReady(false);
+      voice.reset();
+      onNotification('已结束共享并离开房间', 'info');
+    };
+    window.setTimeout(finishEndRoom, 300);
   };
 
   const stopScreenShare = () => {
@@ -3379,6 +3418,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
 
   return (
     <ScreenShareUI
+      interactionPanelMode={interactionPanelMode}
       isSharing={isSharing}
       isViewing={isViewing}
       isConnecting={isConnecting}
@@ -3420,17 +3460,6 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       viewerSharePaused={viewerSharePaused}
       viewerReconnecting={viewerReconnecting}
       viewerWaitingForShare={viewerWaitingForShare}
-      onJoinAsViewer={() => {
-        const sharerId =
-          initialViewId ||
-          new URLSearchParams(window.location.search).get('view') ||
-          targetSharerId;
-        if (sharerId) {
-          void connectToSharer(sharerId);
-        } else {
-          onNotification('请使用对方的分享链接加入房间', 'info');
-        }
-      }}
       chat={chat.ui}
       qualityLabels={qualityLabels}
       remoteQuality={remoteQuality}
@@ -3458,7 +3487,9 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       startScreenShare={startScreenShare}
       stopScreenShare={stopScreenShare}
       voice={voice}
+      isRoomHost={isRoomHost()}
       onEndRoom={endRoomAndLeave}
+      onLeaveRoom={leaveRoom}
     />
   );
 };

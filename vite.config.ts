@@ -52,6 +52,17 @@ export default defineConfig(({ mode }) => ({
     target: 'esnext',
     minify: 'oxc',
     cssCodeSplit: true,
-    chunkSizeWarningLimit: 1000
+    chunkSizeWarningLimit: 1000,
+    // 演示调试台是独立入口：只有 --mode demo 才构建 demo.html，产物落到 dist-demo。
+    // 生产构建（mode=production）仍只产出 index.html，物理上不引用任何 demo/** 代码。
+    outDir: mode === 'demo' ? 'dist-demo' : 'dist',
+    rollupOptions:
+      mode === 'demo'
+        ? {
+            input: path.resolve(__dirname, 'demo.html'),
+            // 演示调试台要按真实组件名定位；仅 demo 构建保留函数名，生产构建不受影响。
+            output: { keepNames: true },
+          }
+        : undefined
   }
 }));

@@ -66,3 +66,8 @@ skills/
 
 # 本地临时脚本/截图/构建验证产物
 .tmp/
+
+# 演示调试台（本地演示系统，按约定不入 Git）
+demo/
+demo.html
+dist-demo/

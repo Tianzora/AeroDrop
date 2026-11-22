@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  createRoomClosed,
   createRoomShareLeave,
   createRoomShareRequest,
   createRoomShareState,
@@ -98,4 +99,9 @@ test('stop 只接受当前 sharer，过期请求不会停掉新共享', () => {
 test('离房控制帧可被识别，房主只按真实连接来源清理 ShareSlot', () => {
   assert.deepEqual(createRoomShareLeave(), { type: 'share-leave' });
   assert.equal(isRoomShareControl({ type: 'share-leave' }), true);
+});
+
+test('房主结束房间控制帧可被识别', () => {
+  assert.deepEqual(createRoomClosed(), { type: 'room-closed' });
+  assert.equal(isRoomShareControl({ type: 'room-closed' }), true);
 });

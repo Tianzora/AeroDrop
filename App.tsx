@@ -100,8 +100,39 @@ const animatePanel = (panel: HTMLElement, from: number, to: number, duration: nu
   return animation;
 };
 
-const App: React.FC = () => {
-  const [initialRoute] = useState<InitialRouteState>(() => getInitialRouteState());
+export interface AppDemoOptions {
+  /** 演示专用：覆盖首屏模式，不影响生产入口。 */
+  initialMode?: Mode;
+  initialCode?: string;
+  initialViewId?: string;
+  deviceName?: string;
+  /** 演示舞台里只保留一个 Toaster，避免两个 App 叠出双层 toast。 */
+  suppressToaster?: boolean;
+  suppressPwa?: boolean;
+  /** 演示页不注册/轮询后台服务，避免双实例重复请求。 */
+  disableBackgroundServices?: boolean;
+  demoDevice?: 'a' | 'b';
+  /** 演示双设备以 1024px 逻辑宽度运行，互动面板按窄屏内联布局，避免 fixed 浮层横跨双设备。 */
+  interactionPanelMode?: 'floating' | 'inline';
+  /**
+   * 演示舞台单端全屏时，把 App 的逻辑视口高度固定为舞台可用高度。
+   * 生产入口不传此值，仍按真实浏览器视口高度渲染。
+   */
+  viewportHeight?: number;
+}
+
+const App: React.FC<{ demo?: AppDemoOptions }> = ({ demo }) => {
+  const demoMode = Boolean(demo);
+  const [initialRoute] = useState<InitialRouteState>(() => {
+    const base = getInitialRouteState();
+    if (!demo) return base;
+    return {
+      mode: demo.initialMode ?? 'send',
+      code: demo.initialCode ?? '',
+      viewId: demo.initialViewId ?? '',
+      hadDeepLink: false,
+    };
+  });
   const [mode, setMode] = useState<Mode>(initialRoute.mode);
   // Toast 由 sonner 渲染；这里只保留去重窗口内的记录，用同一个 notificationPolicy 判重。
   const recentNotificationsRef = useRef<AppNotification[]>([]);
@@ -109,7 +140,7 @@ const App: React.FC = () => {
   const [isRiskBannerExpanded, setIsRiskBannerExpanded] = useState(false);
   const [swUpdateReady, setSwUpdateReady] = useState(false);
   const [isApplyingSwUpdate, setIsApplyingSwUpdate] = useState(false);
-  const [deviceName] = useState<string>(() => getInitialDeviceName());
+  const [deviceName] = useState<string>(() => demo?.deviceName ?? getInitialDeviceName());
   const swUpdateReloadTimerRef = useRef<number | null>(null);
   const initialCode = initialRoute.code;
   const initialViewId = initialRoute.viewId;
@@ -299,6 +330,7 @@ const App: React.FC = () => {
   };
 
   useEffect(() => {
+    if (demoMode) return;
     if (!('serviceWorker' in navigator)) return;
     let cancelled = false;
     let registrationRef: ServiceWorkerRegistration | null = null;
@@ -398,6 +430,7 @@ const App: React.FC = () => {
   };
 
   useEffect(() => {
+    if (demoMode) return;
     const checkNetwork = async () => {
       try {
         const url = new URL('/api/network-check', window.location.origin);
@@ -428,6 +461,7 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (demoMode) return;
     let isUnmounted = false;
     let timer: number | null = null;
 
@@ -502,7 +536,15 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-dvh bg-slate-50 flex flex-col transition-colors motion-base relative overflow-hidden">
+    <div
+      className="min-h-dvh bg-slate-50 flex flex-col transition-colors motion-base relative overflow-hidden"
+      data-demo-app={demo?.demoDevice}
+      style={
+        demo?.viewportHeight
+          ? { minHeight: demo.viewportHeight, height: demo.viewportHeight }
+          : undefined
+      }
+    >
       {swUpdateReady && (
         <div className="fixed top-[calc(env(safe-area-inset-top)+1rem)] left-4 right-4 md:left-auto md:right-4 z-50 pointer-events-auto">
           <div className="flex items-center justify-between gap-3 rounded-control border border-brand-100 bg-brand-50/95 px-4 py-3 text-brand-900 shadow-lg">
@@ -519,7 +561,7 @@ const App: React.FC = () => {
       )}
 
       {/* sonner：官方 toast 组件，自带图标、堆叠、滑动手势与深浅色主题；固定底部避免遮挡顶部导航 */}
-      <Toaster {...TOASTER_PROPS} />
+      {!demo?.suppressToaster && <Toaster {...TOASTER_PROPS} />}
 
             {/* 顶部留出 env(safe-area-inset-top)：PWA/刘海屏下让 header 自己的底色铺到状态栏后面（沉浸），
           而不是让状态栏区域露出页面底色。 */}
@@ -635,6 +677,7 @@ const App: React.FC = () => {
               <button
                 onClick={() => changeMode('send')}
                 aria-pressed={activeMode === 'send'}
+                data-demo-mode="send"
                 className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
                   activeMode === 'send'
                     ? 'text-white'
@@ -647,6 +690,7 @@ const App: React.FC = () => {
               <button
                 onClick={() => changeMode('receive')}
                 aria-pressed={activeMode === 'receive'}
+                data-demo-mode="receive"
                 className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
                   activeMode === 'receive'
                     ? 'text-white'
@@ -659,6 +703,7 @@ const App: React.FC = () => {
               <button
                 onClick={() => changeMode('screen')}
                 aria-pressed={activeMode === 'screen'}
+                data-demo-mode="screen"
                 className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
                   activeMode === 'screen'
                     ? 'text-white'
@@ -695,6 +740,7 @@ const App: React.FC = () => {
                     initialViewId={initialViewId}
                     onNotification={addNotification}
                     onBusyChange={setScreenBusy}
+                    interactionPanelMode={demo?.interactionPanelMode}
                   />
                 )}
               </div>
@@ -708,7 +754,7 @@ const App: React.FC = () => {
           </p>
         </div>
       </main>
-      <PWAInstallPrompt />
+      {!demo?.suppressPwa && <PWAInstallPrompt />}
     </div>
   );
 };
