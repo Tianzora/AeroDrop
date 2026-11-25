@@ -69,6 +69,11 @@ export const handleDraftKeyDown = (
 ): void => {
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
+    // 中文/日文/韩文输入法确认候选词的 Enter 不应触发发送：
+    // isComposing 覆盖主流内核，keyCode 229 兜底 Safari 的事件顺序问题。
+    if (event.nativeEvent?.isComposing || event.keyCode === 229) {
+      return;
+    }
     submitChatDraft(draft, onSend, setDraft);
   }
 };
@@ -259,7 +264,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 );
                 const avatarTone = mine ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700';
                 return (
-                  <div key={message.id} className={`flex animate-pop-in items-start gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
+                  <div key={message.id} className={`[content-visibility:auto] [contain-intrinsic-size:auto_64px] flex animate-pop-in items-start gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
                     <span
                       aria-hidden="true"
                       className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${avatarTone}`}

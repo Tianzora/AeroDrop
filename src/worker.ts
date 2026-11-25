@@ -331,8 +331,6 @@ const fetchCloudflareTurnIceConfig = async (env: Env): Promise<IceConfigPayload 
 
   inflightCfIceConfig = (async () => {
     const ttlSeconds = getCloudflareTurnTtlSeconds(env);
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), CF_TURN_FETCH_TIMEOUT_MS);
 
     try {
       const response = await fetch(
@@ -344,7 +342,7 @@ const fetchCloudflareTurnIceConfig = async (env: Env): Promise<IceConfigPayload 
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({ ttl: ttlSeconds }),
-          signal: controller.signal,
+          signal: AbortSignal.timeout(CF_TURN_FETCH_TIMEOUT_MS),
         }
       );
 
@@ -369,8 +367,6 @@ const fetchCloudflareTurnIceConfig = async (env: Env): Promise<IceConfigPayload 
     } catch (error) {
       console.error('Failed to fetch Cloudflare TURN credentials', error);
       return null;
-    } finally {
-      clearTimeout(timeoutId);
     }
   })().finally(() => {
     inflightCfIceConfig = null;
@@ -417,9 +413,6 @@ const consumeIceConfigGlobalLimit = async (
   env: Env,
   clientKey: string
 ): Promise<IceConfigGlobalLimitOutcome> => {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), ICE_LIMIT_DO_TIMEOUT_MS);
-
   try {
     const stub = env.SIGNALING_HUB.get(env.SIGNALING_HUB.idFromName(SIGNALING_DO_NAME));
     const response = await stub.fetch(
@@ -427,7 +420,7 @@ const consumeIceConfigGlobalLimit = async (
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ clientKey }),
-        signal: controller.signal,
+        signal: AbortSignal.timeout(ICE_LIMIT_DO_TIMEOUT_MS),
       })
     );
     if (!response.ok) return { kind: 'unavailable' };
@@ -447,8 +440,6 @@ const consumeIceConfigGlobalLimit = async (
     return { kind: 'unavailable' };
   } catch {
     return { kind: 'unavailable' };
-  } finally {
-    clearTimeout(timeoutId);
   }
 };
 

@@ -151,14 +151,15 @@ const summarizeIceConfig = (result: IceConfigResult) => ({
 });
 
 const fetchIceConfig = async (profile: BrowserNetworkProfile): Promise<IceConfigResult> => {
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), ICE_FETCH_TIMEOUT_MS);
   const startedAt = performance.now();
   const url = new URL('/api/ice-config', window.location.origin);
   appendNetworkProfileQuery(url.searchParams, profile);
   try {
     logIceConfig('info', 'fetch_start', { path: url.pathname, profile });
-    const res = await fetch(url.toString(), { cache: 'no-store', signal: controller.signal });
+    const res = await fetch(url.toString(), {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(ICE_FETCH_TIMEOUT_MS),
+    });
     if (!res.ok) {
       logIceConfig('warn', 'fetch_non_ok', {
         status: res.status,
@@ -207,8 +208,6 @@ const fetchIceConfig = async (profile: BrowserNetworkProfile): Promise<IceConfig
       reason: error instanceof Error ? error.message : String(error),
     });
     return fallbackConfig;
-  } finally {
-    window.clearTimeout(timeoutId);
   }
 };
 

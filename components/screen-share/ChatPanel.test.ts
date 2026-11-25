@@ -170,6 +170,36 @@ test('输入变更直接写入，Enter 发送而 Shift+Enter 不发送', () => {
   handleDraftKeyDown('hi', (text) => sent.push(text), (value) => (cleared = value), shiftEnterEvent);
   assert.deepEqual(sent, ['hi']);
 });
+test('输入法组合中的 Enter 不发送（isComposing 与 keyCode 229 兜底）', () => {
+  const sent: string[] = [];
+  let cleared = 'x';
+  let prevented = false;
+  const base = () => ({
+    key: 'Enter',
+    shiftKey: false,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+
+  // 组合输入：isComposing=true，Enter 仅确认候选词，不提交
+  handleDraftKeyDown('ni hao', (text: string) => { sent.push(text); }, (value: string) => { cleared = value; }, {
+    ...base(),
+    nativeEvent: { isComposing: true },
+  } as unknown as React.KeyboardEvent<HTMLInputElement>);
+  assert.deepEqual(sent, [] as string[]);
+  assert.equal(cleared, 'x');
+  assert.equal(prevented, true);
+
+  // Safari 事件顺序：isComposing 缺失但 keyCode === 229(VK_PROCESSKEY) 时同样不提交
+  handleDraftKeyDown('ni hao', (text: string) => { sent.push(text); }, (value: string) => { cleared = value; }, {
+    ...base(),
+    keyCode: 229,
+  } as unknown as React.KeyboardEvent<HTMLInputElement>);
+  assert.deepEqual(sent, [] as string[]);
+  assert.equal(cleared, 'x');
+});
+
 test('语音 tab 接真实语音状态，不再显示「即将 / 通道尚未接通」占位', () => {
   const voice: RoomVoiceApi = {
     joined: false,

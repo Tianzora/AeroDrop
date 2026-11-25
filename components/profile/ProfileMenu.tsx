@@ -2,9 +2,12 @@
  * 标题栏右上角的「头像 + 昵称」入口，点开后是「设置资料」弹窗。
  *
  * 只负责本机身份的编辑与持久化（localStorage），不触碰房间/peer 逻辑。
+ *
+ * 弹窗基于原生 <dialog>.showModal()：由浏览器提供顶层渲染、页面 inert、
+ * 焦点困在弹层内、Esc 关闭与关闭后焦点归还，替代过去手写的
+ * createPortal + 焦点陷阱 + body 滚动锁。
  */
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Pencil, X } from 'lucide-react';
 import {
   PROFILE_AVATARS,
@@ -23,6 +26,7 @@ export const ProfileMenu: React.FC<ProfileMenuProps> = ({ className }) => {
   const [draftName, setDraftName] = useState(profile.name);
   const [draftAvatar, setDraftAvatar] = useState(profile.avatar);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
 
   const openModal = useCallback(() => {
@@ -41,18 +45,33 @@ export const ProfileMenu: React.FC<ProfileMenuProps> = ({ className }) => {
     setOpen(false);
   }, [draftName, draftAvatar, profile.name, setProfile]);
 
+  // open → showModal()；关闭（Esc / 遮罩 / 保存 / 取消）统一走 close 事件回写状态
   useEffect(() => {
-    if (!open) return;
-    const focusTimer = window.setTimeout(() => nameInputRef.current?.focus(), 0);
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.clearTimeout(focusTimer);
-      window.removeEventListener('keydown', onKeyDown);
-    };
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open) {
+      if (!dialog.open) dialog.showModal();
+      const focusTimer = window.setTimeout(() => nameInputRef.current?.focus(), 0);
+      return () => window.clearTimeout(focusTimer);
+    }
+    if (dialog.open) dialog.close();
   }, [open]);
+
+  // 点击遮罩关闭。原生 closedby="any" 尚非全平台可用，这里用坐标判断兜底：
+  // 落在 dialog 自身盒模型之外才算点遮罩，避免误关。
+  const handleBackdropClick = useCallback(
+    (event: React.MouseEvent<HTMLDialogElement>) => {
+      if (event.target !== event.currentTarget) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const inside =
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom;
+      if (!inside) closeModal();
+    },
+    [closeModal],
+  );
 
   return (
     <>
@@ -76,99 +95,94 @@ export const ProfileMenu: React.FC<ProfileMenuProps> = ({ className }) => {
         <Pencil className="h-3 w-3 text-slate-400" aria-hidden="true" />
       </button>
 
-      {open &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-5 backdrop-blur-sm"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget) closeModal();
-            }}
+      <dialog
+        ref={dialogRef}
+        aria-labelledby={titleId}
+        onClose={() => setOpen(false)}
+        onClick={handleBackdropClick}
+        className="profile-dialog m-auto w-[min(380px,calc(100%_-_2.5rem))] rounded-[20px] border-0 bg-white p-5 text-slate-800 shadow-card"
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h2 id={titleId} className="text-base font-bold text-slate-800">
+            设置资料
+          </h2>
+          <button
+            type="button"
+            onClick={closeModal}
+            aria-label="关闭"
+            className="rounded-full p-1 text-slate-400 transition-ui hover:bg-slate-100 hover:text-slate-600"
           >
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby={titleId}
-              className="w-full max-w-[380px] rounded-[20px] bg-white p-5 shadow-card animate-pop-in"
-            >
-              <div className="mb-4 flex items-center justify-between">
-                <h3 id={titleId} className="text-base font-bold text-slate-800">
-                  设置资料
-                </h3>
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  aria-label="关闭"
-                  className="rounded-full p-1 text-slate-400 transition-ui hover:bg-slate-100 hover:text-slate-600"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-              <label
-                htmlFor="profile-name"
-                className="mb-1 block text-xs font-semibold text-slate-600"
+        <label
+          htmlFor="profile-name"
+          className="mb-1 block text-xs font-semibold text-slate-600"
+        >
+          昵称
+        </label>
+        <input
+          id="profile-name"
+          ref={nameInputRef}
+          value={draftName}
+          maxLength={PROFILE_NAME_MAX_LENGTH}
+          placeholder="输入昵称"
+          onChange={(event) => setDraftName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              // 输入法确认候选词的 Enter 不应提交
+              if (event.nativeEvent?.isComposing || event.keyCode === 229) return;
+              save();
+            }
+          }}
+          className="h-[42px] w-full rounded-control border border-slate-200 px-3 text-sm text-slate-800 outline-none transition-ui focus:border-brand-400 focus:ring-2 focus:ring-brand-400/20"
+        />
+
+        <p className="mb-2 mt-4 text-xs font-semibold text-slate-600">头像</p>
+        <div className="grid grid-cols-6 gap-2" role="radiogroup" aria-label="选择头像">
+          {PROFILE_AVATARS.map((avatar) => {
+            const active = draftAvatar === avatar;
+            return (
+              <button
+                key={avatar}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                aria-label={`头像 ${avatar}`}
+                onClick={() => setDraftAvatar(avatar)}
+                className={`flex h-10 items-center justify-center rounded-control border text-xl transition-ui ${
+                  active
+                    ? 'border-brand-400 bg-brand-50 ring-2 ring-brand-400/25'
+                    : 'border-slate-200 bg-white hover:border-brand-400 hover:bg-brand-50'
+                }`}
               >
-                昵称
-              </label>
-              <input
-                id="profile-name"
-                ref={nameInputRef}
-                value={draftName}
-                maxLength={PROFILE_NAME_MAX_LENGTH}
-                placeholder="输入昵称"
-                onChange={(event) => setDraftName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') save();
-                }}
-                className="h-[42px] w-full rounded-control border border-slate-200 px-3 text-sm text-slate-800 outline-none transition-ui focus:border-brand-400 focus:ring-2 focus:ring-brand-400/20"
-              />
+                {avatar}
+              </button>
+            );
+          })}
+        </div>
 
-              <p className="mb-2 mt-4 text-xs font-semibold text-slate-600">头像</p>
-              <div className="grid grid-cols-6 gap-2" role="radiogroup" aria-label="选择头像">
-                {PROFILE_AVATARS.map((avatar) => {
-                  const active = draftAvatar === avatar;
-                  return (
-                    <button
-                      key={avatar}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      aria-label={`头像 ${avatar}`}
-                      onClick={() => setDraftAvatar(avatar)}
-                      className={`flex h-10 items-center justify-center rounded-control border text-xl transition-ui ${
-                        active
-                          ? 'border-brand-400 bg-brand-50 ring-2 ring-brand-400/25'
-                          : 'border-slate-200 bg-white hover:border-brand-400 hover:bg-brand-50'
-                      }`}
-                    >
-                      {avatar}
-                    </button>
-                  );
-                })}
-              </div>
+        <p className="mt-2.5 text-[11px] text-slate-400">仅保存在本机；允许重名。</p>
 
-              <p className="mt-2.5 text-[11px] text-slate-400">仅保存在本机；允许重名。</p>
-
-              <div className="mt-4 flex gap-2.5">
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  className="flex-1 rounded-control border border-slate-200 bg-white py-2.5 text-sm font-semibold text-slate-600 transition-ui hover:bg-slate-50"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={save}
-                  className="flex-1 rounded-control bg-brand-600 py-2.5 text-sm font-semibold text-white transition-ui hover:bg-brand-700"
-                >
-                  保存
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
+        <div className="mt-4 flex gap-2.5">
+          <button
+            type="button"
+            onClick={closeModal}
+            className="flex-1 rounded-control border border-slate-200 bg-white py-2.5 text-sm font-semibold text-slate-600 transition-ui hover:bg-slate-50"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            onClick={save}
+            className="flex-1 rounded-control bg-brand-600 py-2.5 text-sm font-semibold text-white transition-ui hover:bg-brand-700"
+          >
+            保存
+          </button>
+        </div>
+      </dialog>
     </>
   );
 };
