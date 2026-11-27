@@ -806,3 +806,30 @@ test('「取消连接」按钮不在 live region 子树里：按钮不该被当�
   assert.match(statusHtml, /正在连接/);
   assert.doesNotMatch(statusHtml, /取消连接/, '取消按钮必须在 role=status 容器外部');
 });
+
+test('观看端等待/暂停/他人共享时实时链接只出现一次', () => {
+  const cases = [
+    { viewerWaitingForShare: true },
+    { viewerSharePaused: true },
+    { isViewing: true, shareSlotActiveId: 'sharer-1', localPeerId: 'me' },
+  ];
+  for (const overrides of cases) {
+    const markup = render({
+      targetSharerId: 'sharer-1',
+      shareLink: 'https://example.com/#/screen-share?view=AERO-abc',
+      ...overrides,
+    });
+    // 之前 :1335 的常驻链接条没排除观看端等待/暂停/顶替分支，会与分支内链接条叠成两张。
+    assert.equal((markup.match(/实时链接/g) ?? []).length, 1);
+    assert.equal((markup.match(/复制分享链接/g) ?? []).length, 1);
+  }
+});
+
+test('共享卡不强制最小高度，避免链接条与底部操作区之间被撑出大段空白', () => {
+  const markup = render({
+    isSharing: true,
+    shareLink: 'https://example.com/#/screen-share?view=AERO-abc',
+  });
+  assert.doesNotMatch(markup, /min-h-\[560px\]/);
+  assert.match(markup, /min-h-0/);
+});
