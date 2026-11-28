@@ -11,6 +11,10 @@
 - 跨平台：现代浏览器即开即用
 - 安全：数据不经业务服务器落盘
 
+## Design
+
+UI 设计框架见 [`docs/design/README.md`](docs/design/README.md)：设计定位与原则、设计基础（颜色/字体/间距/动效）、组件规范与三条主流程的交互模式。改动界面前先读该目录，改完同步更新。
+
 ## Connection Modes
 
 - `直连`：同内网或可直接互通，通常最快  
@@ -149,8 +153,10 @@ POST https://rtc.live.cloudflare.com/v1/turn/keys/<CF_TURN_TOKEN_ID>/credentials
 
 ```text
 components/      UI 层（Receiver/Sender/ScreenShare 与 .tsx 子组件）
+docs/design/     UI 设计框架（纳入 Git；其余 docs/ 内容默认本地）
 constants/       传输常量（TRANSFER_CONFIG、FLOW_CONTROL 等）
 e2e/             Playwright 用例与页面内测试夹具
+demo/            本地演示调试台（不入 Git，仅 --mode demo 构建）
 public/          静态资源、PWA manifest、StreamSaver 的 sw.js / mitm.html
 scripts/         Node 测试收集与执行入口（node-test-args.mjs / run-node-tests.mjs）
 services/        协议、连接与降级策略、收发与持久化、TURN/诊断

@@ -66,7 +66,7 @@ python D:/ovo/Documents/workspace/scripts/agents-md/render.py --root D:/ovo/Docu
 ```
 
 - 改动影响项目定位或状态时，同步更新资料库笔记 `wiki/projects/<name>.md`。
-- `docs/` 默认不入 Git，但 `docs/design-scale-out.md`（规模化设计、落地进展与未决风险）与 `docs/ROADMAP-next.md`（阶段状态）通过 `.gitignore` 白名单纳入版本控制；audit/research 类仍只留本地。
+- `docs/` 默认不入 Git，但 `docs/design/`（UI 设计框架：基础、组件、交互模式）、`docs/design-scale-out.md`（规模化设计、落地进展与未决风险）与 `docs/ROADMAP-next.md`（阶段状态）通过 `.gitignore` 白名单纳入版本控制；audit/research 类仍只留本地。
 
 ## 资料库
 
@@ -85,4 +85,5 @@ python D:/ovo/Documents/workspace/scripts/agents-md/render.py --root D:/ovo/Docu
 ## 深入文档
 
 - `README.md` — 功能与连接模式
-- `docs/` — 本地资料；其中 `design-scale-out.md` 与 `ROADMAP-next.md` 已纳入 Git 白名单
+- `docs/` — 本地资料；其中 `design/`、`design-scale-out.md` 与 `ROADMAP-next.md` 已纳入 Git 白名单
+- `docs/design/` — UI 设计框架：设计定位与原则、设计基础、组件规范、交互模式
