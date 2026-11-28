@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Monitor, AppWindow, PanelsTopLeft, StopCircle, Play, Volume1, AlertCircle, Copy, Check, Share2, Link2, Eye, Loader2, RefreshCw, X, MonitorUp, Maximize, Minimize, Volume2, VolumeX, PictureInPicture, AlertTriangle, LogOut, MessageCircle, MonitorOff, UserPlus } from 'lucide-react';
+import NumberFlow from '@number-flow/react';
+import { Monitor, AppWindow, PanelsTopLeft, StopCircle, Play, Volume1, AlertCircle, Copy, Check, Share2, Link2, Eye, Loader2, RefreshCw, X, MonitorUp, Maximize, Minimize, Volume2, VolumeX, PictureInPicture, AlertTriangle, LogOut, MessageCircle, MonitorOff, UserPlus, Users, Clock } from 'lucide-react';
 import * as Slider from '@radix-ui/react-slider';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { toast } from 'sonner';
@@ -13,25 +14,16 @@ import type { DisplayProfile } from '../../services/screenShare/peerProfile';
 
 const SHARE_MODES = ['整个屏幕', '单个窗口', '浏览器标签'] as const;
 
-const IdleShareIcon: React.FC = () => (
-  <div
-    aria-hidden="true"
-    className="mb-4 inline-flex h-[72px] w-[72px] items-center justify-center rounded-full border border-brand-100 bg-white text-brand-600"
-  >
-    <Monitor size={34} />
-  </div>
-);
-
 const SHARE_MODE_ICONS = [Monitor, AppWindow, PanelsTopLeft];
 
 /** 只是说明支持哪些共享源，不是可选按钮：用无边框的窄标签，避免像可点击的 pill。 */
-const ShareModePills: React.FC = () => (
-  <div className="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[12px] text-slate-500">
+const ShareModePills: React.FC<{ onDark?: boolean; inset?: boolean }> = ({ onDark, inset }) => (
+  <div className={(inset ? 'mt-0 ' : 'mt-3 ') + 'flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[12px] ' + (onDark ? 'text-white/60' : 'text-slate-500')}>
     {SHARE_MODES.map((mode, index) => {
       const ModeIcon = SHARE_MODE_ICONS[index];
       return (
         <span key={mode} className="inline-flex items-center gap-1">
-          <ModeIcon size={14} className="text-slate-400" aria-hidden="true" />
+          <ModeIcon size={14} className={onDark ? 'text-white/40' : 'text-slate-400'} aria-hidden="true" />
           {mode}
         </span>
       );
@@ -40,7 +32,7 @@ const ShareModePills: React.FC = () => (
 );
 
 /** 16:9 视频舞台的窗口化骨架：等待共享 / 共享暂停时用同一套画布尺寸与 16px 圆角。 */
-const WindowStageSkeleton: React.FC<{ label?: string }> = ({ label }) => (
+const WindowStageSkeleton: React.FC<{ label?: string; showControls?: boolean; showBody?: boolean }> = ({ label, showControls = true, showBody = true }) => (
   <>
     <div
       aria-hidden="true"
@@ -55,25 +47,29 @@ const WindowStageSkeleton: React.FC<{ label?: string }> = ({ label }) => (
         <span className="h-[7px] w-[7px] rounded-full bg-white/15" />
         <span className="h-[7px] w-[7px] rounded-full bg-white/15" />
       </div>
-      <div className="absolute inset-x-0 bottom-0 top-[22px] flex flex-col gap-2 px-4 pt-[13px]">
-        <span className="h-2 w-4/5 rounded-[4px] bg-white/10" />
-        <span className="h-2 w-1/2 rounded-[4px] bg-white/10" />
-        <span className="h-2 w-[35%] rounded-[4px] bg-white/10" />
-        <div className="mt-auto flex gap-2 pb-3">
-          <span className="h-[30px] flex-1 rounded-[8px] border border-white/[0.06] bg-white/[0.06]" />
-          <span className="h-[30px] flex-1 rounded-[8px] border border-white/[0.06] bg-white/[0.06]" />
-          <span className="h-[30px] flex-1 rounded-[8px] border border-white/[0.06] bg-white/[0.06]" />
+      {showBody && (
+        <div className="absolute inset-x-0 bottom-0 top-[22px] flex flex-col gap-2 px-4 pt-[13px]">
+          <span className="h-2 w-4/5 rounded-[4px] bg-white/10" />
+          <span className="h-2 w-1/2 rounded-[4px] bg-white/10" />
+          <span className="h-2 w-[35%] rounded-[4px] bg-white/10" />
+          <div className="mt-auto flex gap-2 pb-3">
+            <span className="h-[30px] flex-1 rounded-[8px] border border-white/[0.06] bg-white/[0.06]" />
+            <span className="h-[30px] flex-1 rounded-[8px] border border-white/[0.06] bg-white/[0.06]" />
+            <span className="h-[30px] flex-1 rounded-[8px] border border-white/[0.06] bg-white/[0.06]" />
+          </div>
         </div>
+      )}
+    </div>
+    {showControls && (
+      <div
+        aria-hidden="true"
+        className="absolute bottom-[58px] left-1/2 flex -translate-x-1/2 gap-2 rounded-[14px] border border-white/[0.09] bg-white/[0.09] px-[9px] py-1.5"
+      >
+        {Array.from({ length: 5 }).map((_, index) => (
+          <span key={index} className="h-[18px] w-[18px] rounded-[6px] bg-white/[0.18]" />
+        ))}
       </div>
-    </div>
-    <div
-      aria-hidden="true"
-      className="absolute bottom-[58px] left-1/2 flex -translate-x-1/2 gap-2 rounded-[14px] border border-white/[0.09] bg-white/[0.09] px-[9px] py-1.5"
-    >
-      {Array.from({ length: 5 }).map((_, index) => (
-        <span key={index} className="h-[18px] w-[18px] rounded-[6px] bg-white/[0.18]" />
-      ))}
-    </div>
+    )}
     {label ? (
       <span className="absolute bottom-3 left-3 rounded-full bg-black/40 px-2.5 py-1 text-[11px] font-semibold text-white/80">
         {label}
@@ -608,7 +604,6 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
     : sharePaused
       ? '共享已暂停'
       : '';
-  const shareStateTone = isSharing && linkUsable ? 'text-emerald-600' : 'text-amber-600';
   const shareIconTone = isSharing && linkUsable
     ? 'bg-emerald-50 text-emerald-600'
     : isSharing || sharePaused
@@ -628,37 +623,40 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
 
   // 实时链接条三态常驻：未开始 / 共享中 / 观看都显示，只有副文案随状态变化。
   const shareLinkCard = shareLink ? (
-    <div className="mb-3 rounded-control border border-slate-200/80 bg-slate-50/70 px-3 py-1.5">
+    <div className="mb-3 rounded-control border border-slate-200/80 bg-slate-50/70 p-1.5">
       <div className="flex items-center gap-2">
-        {isViewerSession ? (
-          <Link2 size={14} className="shrink-0 text-slate-400" aria-hidden="true" />
-        ) : (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-100">
-            <UserPlus size={12} aria-hidden="true" />
-            邀请观众
-          </span>
-        )}
-        <span className="shrink-0 text-[12px] font-medium text-slate-500">实时链接</span>
-        <a
-          href={shareLink}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-disabled={!linkUsable}
-          /* 失效链接不能只靠 pointer-events 拦鼠标：键盘 Tab 仍会聚焦到一个
-             aria-disabled 的链接上。直接移出焦点序列。 */
-          tabIndex={linkUsable ? undefined : -1}
-          className={'min-w-0 flex-1 truncate rounded-sm font-mono text-[13px] leading-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ' + (linkUsable ? 'text-slate-700 hover:text-brand-700 hover:underline' : 'text-slate-400 pointer-events-none')}
-          title={shareLink}
+        <span
+          className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-control ring-1 ' + (isViewerSession ? 'bg-white text-slate-500 ring-slate-200/70' : 'bg-white text-brand-600 ring-brand-100')}
+          aria-hidden="true"
         >
-          {shareLink}
-        </a>
+          {isViewerSession ? <Link2 size={14} /> : <UserPlus size={14} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">实时链接</span>
+            {!isViewerSession && <span className="text-[10px] font-medium text-brand-600">邀请观众</span>}
+          </div>
+          <a
+            href={shareLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-disabled={!linkUsable}
+            /* 失效链接不能只靠 pointer-events 拦鼠标：键盘 Tab 仍会聚焦到一个
+               aria-disabled 的链接上。直接移出焦点序列。 */
+            tabIndex={linkUsable ? undefined : -1}
+            className={'mt-0.5 block truncate rounded-sm font-mono text-[12px] leading-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ' + (linkUsable ? 'text-slate-600 hover:text-brand-700 hover:underline' : 'text-slate-400 pointer-events-none')}
+            title={shareLink}
+          >
+            {shareLink}
+          </a>
+        </div>
         <button
           onClick={() => {
             copyShareLink?.();
             if (linkUsable) toast.success('邀请链接已复制');
           }}
           disabled={!linkUsable}
-          className={'inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full border px-2.5 text-[12px] font-medium transition-[color,background-color,border-color,transform] motion-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 motion-safe:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 ' + (copied ? 'border-green-200 bg-green-50 text-green-700' : 'border-slate-200 bg-white text-slate-700 hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700')}
+          className={'inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full border px-2.5 text-[12px] font-medium transition-[color,background-color,border-color,transform] motion-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 motion-safe:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 ' + (copied ? 'border-green-200 bg-green-50 text-green-700' : 'border-slate-200 bg-white text-slate-700 hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700')}
           title={linkUsable ? '复制分享链接' : shareRoomExpired ? '分享链接已失效' : '分享链接暂不可用'}
           aria-label="复制分享链接"
         >
@@ -668,22 +666,16 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
         <button
           onClick={shareLinkToApps}
           disabled={!linkUsable}
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 transition-[color,background-color,transform] motion-fast hover:bg-white hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 motion-safe:active:scale-[0.94] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition-[color,background-color,transform] motion-fast hover:bg-white hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 motion-safe:active:scale-[0.94] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
           title={linkUsable ? '分享链接' : shareRoomExpired ? '分享链接已失效' : '分享链接暂不可用'}
           aria-label="分享链接"
         >
           <Share2 size={14} />
         </button>
       </div>
-      {!showShareMeta && (
+      {!showShareMeta && (viewerWaitingForShare || viewerSharePaused) && (
         <p className="mt-1 px-1 text-[12px] font-medium text-slate-500">
-          {viewerWaitingForShare
-            ? '已在房间中，等待共享开始'
-            : viewerSharePaused
-              ? '等待共享者重新开始共享'
-              : isViewerSession
-                ? '你正在观看对方的屏幕'
-                : '分享给好友即可加入'}
+          {viewerWaitingForShare ? '已在房间中，等待共享开始' : '等待共享者重新开始共享'}
         </p>
       )}
       {shareRoomExpired && (
@@ -740,25 +732,28 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
       >
       {/* 布局要点：共享卡固定 max-w-xl（576px）且始终居中——与上方「发送/接收/共享」分段控件
           左右对齐；互动面板在桌面端（>1260px）是贴在共享卡右缘的 fixed 浮层（portal 到 body），
-          不参与文档流、不挤压共享卡，因此两态共享卡的 x/width/height 完全不变、整组不横移、
-          按钮不漂移，浮层高度 = 共享卡高度保证等高。窄屏（放不下时）回退为堆叠在卡片下方。 */}
+          不参与文档流、不挤压共享卡，因此两态共享卡的 x/width/常规高度保持一致；异常长内容时共享卡随内容增高、不内滚，浮层高度跟随卡片高度。窄屏（放不下时）回退为堆叠在卡片下方。 */}
       <div className="mx-auto flex w-full flex-col items-center gap-4">
-        <div ref={cardRef} className={`w-full max-w-xl min-w-0 shrink-0 flex flex-col bg-white rounded-card shadow-[0_8px_24px_rgba(15,23,42,0.06)] border border-slate-100 transition-colors motion-base animate-slide-up p-5 sm:p-6 min-h-0`}>
+        <div ref={cardRef} className={`w-full max-w-xl min-w-0 shrink-0 flex flex-col bg-white rounded-card shadow-[0_8px_24px_rgba(15,23,42,0.06)] border border-slate-100 transition-colors motion-base animate-slide-up p-5 sm:p-6 min-h-[512px] sm:min-h-[560px]`}>
         {/* 卡片头部：未进房时保持居中引导；进房后压成单行工具条，标题右侧直接承载
             共享状态、观众数与时长，避免再单独占一块状态区。 */}
-        <div className={inRoomShell ? 'relative mb-3.5 flex items-center justify-between gap-3 text-left' : 'relative mb-5 text-center'}>
+        <div className={inRoomShell ? 'relative mb-6 flex min-h-12 items-center justify-between gap-3 text-left' : 'relative mb-5 text-center'}>
           {inRoomShell ? (
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span className={'flex h-8 w-8 shrink-0 items-center justify-center rounded-full ' + shareIconTone} aria-hidden="true">
-                {isViewerSession ? <Eye size={16} /> : <MonitorUp size={16} />}
+              <span className={'flex h-9 w-9 shrink-0 items-center justify-center rounded-control ' + shareIconTone} aria-hidden="true">
+                {isViewerSession ? <Eye size={17} /> : <MonitorUp size={17} />}
               </span>
-              <div className="min-w-0">
-                <h2 className="truncate text-base font-semibold leading-tight text-slate-800">
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-[15px] font-semibold leading-tight text-slate-800">
                   {isViewerSession ? '观看屏幕' : isConnecting ? '正在连接...' : '屏幕共享'}
                 </h2>
                 {showShareMeta ? (
-                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] font-medium text-slate-500">
-                    <span role="status" aria-live="polite" className={'inline-flex items-center gap-1 ' + shareStateTone}>
+                  <div className="mt-1 flex min-w-0 items-center gap-2 text-[11.5px] font-medium text-slate-500">
+                    <span
+                      role="status"
+                      aria-live="polite"
+                      className={'inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold ' + (isSharing && linkUsable ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')}
+                    >
                       <span className="relative inline-flex h-1.5 w-1.5 items-center justify-center" aria-hidden="true">
                         {isSharing && linkUsable && !reduceMotion && (
                           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
@@ -767,13 +762,33 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                       </span>
                       {shareStateLabel}
                     </span>
-                    <span className="text-slate-300" aria-hidden="true">·</span>
-                    <span>{viewerCount > 0 ? viewerCount + ' 位观众正在观看' : '等待观众加入'}</span>
-                    <span className="hidden text-slate-300 sm:inline" aria-hidden="true">·</span>
-                    <span className="hidden tabular-nums sm:inline">已共享 {shareClock}</span>
+                    <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                      <Users size={12} className="shrink-0 text-slate-400" aria-hidden="true" />
+                      {viewerCount > 0 ? (
+                        <>
+                          <span className="sr-only">{viewerCount} 位观众正在观看</span>
+                          <span aria-hidden="true" className="inline-flex items-center gap-1">
+                            <NumberFlow value={viewerCount} className="inline-block tabular-nums" respectMotionPreference />
+                            <span>位观众正在观看</span>
+                          </span>
+                        </>
+                      ) : '等待观众加入'}
+                    </span>
+                    <span className="hidden shrink-0 items-center gap-1 tabular-nums sm:inline-flex">
+                      <Clock size={12} className="text-slate-400" aria-hidden="true" />
+                      <span aria-hidden="true" className="inline-flex items-center gap-0.5">
+                        <span>已共享</span>
+                        <span className="inline-flex items-center">
+                          <NumberFlow value={Math.floor(shareElapsed / 60)} format={{ minimumIntegerDigits: 2, useGrouping: false }} className="inline-block tabular-nums" respectMotionPreference />
+                          <span>:</span>
+                          <NumberFlow value={shareElapsed % 60} format={{ minimumIntegerDigits: 2, useGrouping: false }} className="inline-block tabular-nums" respectMotionPreference />
+                        </span>
+                      </span>
+                      <span className="sr-only">已共享 {shareClock}</span>
+                    </span>
                   </div>
                 ) : (
-                  <p className="mt-0.5 truncate text-[12px] leading-tight text-slate-500">{headerSubtitle}</p>
+                  <p className="mt-0.5 truncate text-[12px] leading-5 text-slate-500">{headerSubtitle}</p>
                 )}
               </div>
             </div>
@@ -930,7 +945,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
             role="status"
             aria-live="polite"
             aria-busy={viewerReconnecting || undefined}
-            className="relative mb-4 aspect-video overflow-hidden rounded-[16px] border border-slate-100 bg-slate-900 shadow-sm"
+            className="relative mb-6 aspect-video overflow-hidden rounded-[16px] border border-slate-100 bg-slate-900 shadow-sm"
           >
             <WindowStageSkeleton />
             <motion.div
@@ -1019,7 +1034,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
           <>
             <div
               ref={viewerContainerRef}
-              className={`mb-3.5 relative group overflow-hidden border border-slate-200 bg-slate-900 shadow-sm ${
+              className={`mb-6 relative group overflow-hidden border border-slate-200 bg-slate-900 shadow-sm ${
                 viewerFullscreen ? 'flex h-screen items-center justify-center rounded-none' : 'aspect-video rounded-[16px]'
               }`}
               onPointerEnter={revealControls}
@@ -1140,13 +1155,13 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
 
             {/* 他人也在共享槽时，下面统一的操作条已含离开/结束房间，这里不再重复一颗。 */}
             {!slotActiveIsOther && (
-              <div className="mt-auto flex items-center gap-2">
+              <div className="mt-auto flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-1">
                 <button
                   type="button"
                   onClick={() => setShowEndConfirm(true)}
-                  className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-red-200 bg-white text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
+                  className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-red-600 transition-colors motion-fast hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200 active:scale-[0.985]"
                 >
-                  <LogOut size={17} />
+                  <LogOut size={16} />
                   {leaveLabel}
                 </button>
               </div>
@@ -1155,19 +1170,19 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
         )}
 
         {slotActiveIsOther && (
-          <div className="mb-4 mt-auto flex items-center gap-2">
+          <div className="mt-auto flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-1">
             <button
               onClick={() => setShowTakeoverConfirm(true)}
-              className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full border border-amber-700/20 bg-amber-50 px-4 text-sm font-semibold text-amber-700 transition-colors motion-fast hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 active:scale-[0.985]"
+              className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-white px-3 text-[12px] font-semibold text-amber-700 shadow-sm ring-1 ring-amber-200/70 transition-colors motion-fast hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 active:scale-[0.985] sm:text-[13px]"
             >
-              <MonitorUp size={18} />
+              <MonitorUp size={16} />
               顶替共享
             </button>
             <button
               onClick={() => setShowEndConfirm(true)}
-              className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full border border-red-200 bg-white px-3 text-sm font-semibold text-red-600 sm:px-4 transition-ui motion-fast hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 active:scale-[0.985]"
+              className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-[12px] font-semibold text-red-600 transition-ui motion-fast hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 active:scale-[0.985] sm:text-[13px]"
             >
-              <LogOut size={18} />
+              <LogOut size={16} />
               {leaveLabel}
             </button>
           </div>
@@ -1235,7 +1250,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
             {(isSharing || sharePaused) && (
               <div
                 ref={sharerContainerRef}
-                className={`relative mb-3.5 aspect-video overflow-hidden border border-slate-100 bg-slate-900 shadow-sm ${
+                className={`relative mb-6 aspect-video overflow-hidden border border-slate-100 bg-slate-900 shadow-sm ${
                   sharerFullscreen ? 'flex h-screen items-center justify-center rounded-none' : 'rounded-[16px]'
                 }`}
               >
@@ -1342,18 +1357,33 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
 
             {slotIdle && (
               <>
-                <div
+                <motion.div
                   role="status"
                   aria-live="polite"
-                  className="mb-3.5 flex min-h-[320px] flex-1 flex-col items-center justify-center rounded-2xl border-[1.5px] border-dashed border-slate-200 bg-slate-50 px-6 text-center"
+                  initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.23, 1, 0.32, 1] }}
+                  className="relative mb-3.5 flex min-h-[320px] flex-1 flex-col items-center justify-center overflow-hidden rounded-[16px] border border-slate-100 bg-slate-900 px-6 text-center shadow-sm"
                 >
-                  <IdleShareIcon />
-                  <p className="text-base font-medium text-slate-800">还没有人共享屏幕</p>
-                  <p className="mt-1.5 max-w-sm text-sm text-slate-500">
-                    房间、聊天和语音都还在，任何人都可以开始共享。
+                  <WindowStageSkeleton showControls={false} showBody={false} />
+                  <div className="absolute inset-0 bg-slate-950/45" aria-hidden="true" />
+                  <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/80 ring-1 ring-white/10">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                    房间保留中
+                  </span>
+                  <div className="relative mb-3 inline-flex h-12 w-12 items-center justify-center rounded-control bg-white/15 text-white ring-1 ring-white/25">
+                    <MonitorUp size={24} aria-hidden="true" />
+                  </div>
+                  <p className="relative text-base font-semibold text-white">还没有人共享屏幕</p>
+                  <p className="relative mt-1.5 max-w-sm text-[13px] leading-6 text-white/65">
+                    房间、聊天和语音仍然保留，开始共享后即可继续。
                   </p>
-                  <ShareModePills />
-                </div>
+                  <div className="absolute inset-x-0 bottom-3 flex justify-center px-4">
+                    <div className="rounded-full border border-white/10 bg-white/[0.07] px-3 py-1.5">
+                      <ShareModePills onDark inset />
+                    </div>
+                  </div>
+                </motion.div>
                 {shareLinkCard}
                 <div className="mt-auto flex items-center gap-2">
                   <button
@@ -1379,14 +1409,19 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
             {!isSharing && !sharePaused && !sharerFailure && !targetSharerId && !roomRetained && (
               <>
                 {!inRoomShell && (
-                  <div className="mb-4 flex min-h-[320px] flex-1 flex-col items-center justify-center rounded-card border-2 border-dashed border-slate-300 bg-white px-6 text-center">
+                  <motion.div
+                    initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.23, 1, 0.32, 1] }}
+                    className="mb-4 flex min-h-[320px] flex-1 flex-col items-center justify-center rounded-card border-2 border-dashed border-slate-300 bg-white px-6 text-center"
+                  >
                     <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-brand-50 text-brand-600">
                       <MonitorUp size={30} aria-hidden="true" />
                     </div>
                     <p className="text-xl font-medium text-slate-700">还没有开始共享</p>
-                    <p className="mt-2 max-w-sm text-sm text-slate-500">点下方「开始共享」，把当前屏幕分享给其他设备</p>
+                    <p className="mt-2 max-w-sm text-sm text-slate-500">把当前屏幕分享给其他设备，对方打开链接即可观看。</p>
                     <ShareModePills />
-                  </div>
+                  </motion.div>
                 )}
                 <div className="mt-auto flex flex-col items-center gap-2">
                   <button
@@ -1409,22 +1444,22 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
             )}
 
             {(isSharing || sharePaused) && (
-              <div className="mt-auto flex items-center gap-2 border-t border-slate-100 pt-3.5">
+              <div className="mt-auto flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-1">
                 {isSharing && (
                   <button
                     onClick={changeScreenSource}
-                    className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-2 text-xs font-semibold text-brand-700 transition-colors motion-fast hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-200 sm:text-[13px]"
+                    className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-medium text-slate-600 transition-colors motion-fast hover:bg-white hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 sm:text-[13px]"
                   >
-                    <MonitorUp size={16} />
+                    <MonitorUp size={15} />
                     切换窗口
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={isSharing ? stopScreenShare : onResumeShare}
-                  className={`inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-xs font-semibold transition-colors motion-fast active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 sm:text-[13px] ${
+                  className={`inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-semibold transition-colors motion-fast active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 sm:text-[13px] ${
                     isSharing
-                      ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 focus-visible:ring-slate-200'
+                      ? 'bg-white text-slate-800 shadow-sm ring-1 ring-slate-200/70 hover:bg-slate-50 focus-visible:ring-slate-300'
                       : 'bg-brand-600 text-white hover:bg-brand-700 focus-visible:ring-brand-300'
                   }`}
                 >
@@ -1445,7 +1480,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                 </button>
                 <button
                   onClick={() => setShowEndConfirm(true)}
-                  className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full border border-red-200 bg-white px-2 text-xs font-semibold text-red-600 transition-ui motion-fast hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200 active:scale-[0.985] sm:text-[13px]"
+                  className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-semibold text-red-600 transition-ui motion-fast hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200 active:scale-[0.985] sm:text-[13px]"
                 >
                   <LogOut size={16} />
                   {leaveLabel}

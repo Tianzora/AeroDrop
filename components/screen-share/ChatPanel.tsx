@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useReducedMotion } from 'motion/react';
 import { Headphones, MessageCircle, Mic, MicOff, PhoneOff, Send, Volume2 } from 'lucide-react';
 import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 import { describeVoiceStatus } from '../../services/voice/voiceCore';
@@ -167,6 +168,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   // 聊天是主入口：默认落在「聊天」，语音始终需要用户主动点「加入语音」。
   const [activeTab, setActiveTab] = useState<'chat' | 'voice'>('chat');
   const listRef = useRef<HTMLDivElement | null>(null);
+  const reduceMotion = useReducedMotion();
   const isViewer = role === 'viewer';
   // 房主即使还没有观众（没有 open 的 room 连接）也能先留言：消息先写本地历史，
   // 观众加入时由房主的聊天历史快照补齐。观看端仍然只有连通后才能发。
@@ -176,8 +178,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   useEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, activeTab]);
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduceMotion ? 'auto' : 'smooth' });
+  }, [messages, activeTab, reduceMotion]);
 
   return (
     <aside
@@ -249,7 +252,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   <MessageCircle size={22} />
                 </div>
                 <p className="text-sm font-bold text-slate-700">{canCompose ? '还没有消息' : '聊天尚未连接'}</p>
-                <p className="max-w-52 text-xs leading-relaxed text-slate-400">
+                <p className="max-w-52 text-xs leading-relaxed text-slate-500">
                   {canCompose ? '在下方输入框发第一条消息，对方即可收到。' : connectingHint ?? '连接建立后即可发送消息。'}
                 </p>
               </div>
@@ -272,7 +275,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       {avatar}
                     </span>
                     <div className={`min-w-0 max-w-chat-bubble ${mine ? 'text-right' : 'text-left'}`}>
-                      <div className={`flex items-center gap-1.5 px-1 text-[11px] text-slate-400 ${mine ? 'justify-end' : ''}`}>
+                      <div className={`flex items-center gap-1.5 px-1 text-[11px] text-slate-500 ${mine ? 'justify-end' : ''}`}>
                         <span className="max-w-40 truncate font-medium">{authorLabel}</span>
                         {mine && (
                           <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-600">你</span>

@@ -57,12 +57,16 @@ const baseProps = {
   avgSpeedBytes: 0,
 };
 
-test('idle sender card explains the share-code flow at a glance', () => {
+test('idle sender card keeps the upload guidance to one layer', () => {
   const html = renderToStaticMarkup(
     React.createElement(SenderUI, { ...baseProps, state: TransferState.IDLE })
   );
 
-  assert.match(html, /选择文件或文件夹，生成 6 位口令/);
+  assert.match(html, /发送文件/);
+  assert.match(html, /点击或拖拽文件/);
+  assert.match(html, /选择文件夹/);
+  assert.doesNotMatch(html, /选择文件或文件夹，生成 6 位口令/);
+  assert.doesNotMatch(html, /支持多文件、文件夹/);
 });
 
 test('shows the selected single file summary with icon, name, and size', () => {

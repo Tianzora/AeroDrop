@@ -220,9 +220,11 @@ test('共享端停止共享后显示占位与开始共享，房间聊天入口�
 
 test('房间空闲时显示开始共享，任何成员都能发起共享', () => {
   const markup = render({ roomRetained: true });
+  assert.match(markup, /房间保留中/);
   assert.match(markup, /还没有人共享屏幕/);
-  assert.match(markup, /任何人都可以开始共享/);
+  assert.match(markup, /房间、聊天和语音仍然保留，开始共享后即可继续/);
   assert.match(markup, />\s*开始共享\s*</);
+  assert.doesNotMatch(markup, /border-dashed/);
   assert.match(markup, /离开房间/);
   assert.doesNotMatch(markup, /停止共享/);
 });
@@ -252,6 +254,10 @@ test('落地页未进房只显示屏幕共享卡，不渲染互动卡与双栏',
   assert.doesNotMatch(markup, /lg:max-w-5xl/);
   assert.doesNotMatch(markup, /lg:grid-cols/);
   assert.match(markup, /max-w-xl/);
+  // 与接收卡同一基准高度：内容少时保持基线，内容多时随内容增高，不出现卡内滚动。
+  assert.match(markup, /min-h-\[512px\]/);
+  assert.match(markup, /sm:min-h-\[560px\]/);
+  assert.doesNotMatch(markup, /overflow-y-auto/);
   assert.match(markup, /屏幕共享/);
 });
 
@@ -368,16 +374,16 @@ test('落地页不渲染共享链接卡片，进房未开始时链接条常驻',
   });
   assert.match(idleInRoom, /实时链接/);
   assert.match(idleInRoom, /复制分享链接/);
-  assert.match(idleInRoom, /分享给好友即可加入/);
+  assert.doesNotMatch(idleInRoom, /分享给好友即可加入/);
 });
 
-test('观看态也显示实时链接，副文案说明正在观看', () => {
+test('观看态也显示实时链接，但不再显示观看提示', () => {
   const markup = render({
     targetSharerId: 'AERO-abc',
     shareLink: 'https://example.com/#/screen-share?view=AERO-abc',
   });
   assert.match(markup, /实时链接/);
-  assert.match(markup, /你正在观看对方的屏幕/);
+  assert.doesNotMatch(markup, /你正在观看对方的屏幕/);
   assert.match(markup, /复制分享链接/);
 });
 
@@ -414,7 +420,7 @@ test('未开始时保留引导头部与开始按钮', () => {
   assert.match(markup, /屏幕共享/);
   assert.match(markup, /开始共享屏幕/);
   assert.match(markup, /还没有开始共享/);
-  assert.match(markup, /点下方「开始共享」，把当前屏幕分享给其他设备/);
+  assert.match(markup, /把当前屏幕分享给其他设备，对方打开链接即可观看/);
   // 已移除「我是观看者 · 加入房间」手动入口（仅通过真实分享链接进入观看）。
   assert.doesNotMatch(markup, /我是观看者 · 加入房间/);
   assert.doesNotMatch(markup, /停止共享/);
@@ -825,11 +831,12 @@ test('观看端等待/暂停/他人共享时实时链接只出现一次', () => 
   }
 });
 
-test('共享卡不强制最小高度，避免链接条与底部操作区之间被撑出大段空白', () => {
+test('共享卡与接收卡使用同一最小高度，内容多时随内容增高，不出现卡内滚动条', () => {
   const markup = render({
     isSharing: true,
     shareLink: 'https://example.com/#/screen-share?view=AERO-abc',
   });
-  assert.doesNotMatch(markup, /min-h-\[560px\]/);
-  assert.match(markup, /min-h-0/);
+  assert.match(markup, /min-h-\[512px\]/);
+  assert.match(markup, /sm:min-h-\[560px\]/);
+  assert.doesNotMatch(markup, /overflow-y-auto/);
 });

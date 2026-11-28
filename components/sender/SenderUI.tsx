@@ -4,9 +4,9 @@ import { formatFileSize } from '../../services/fileUtils';
 import type { FileType } from '../../services/fileType';
 import { Upload, AlertCircle, AlertTriangle, X, Check, Copy, Loader2, Folder, ChevronDown, ChevronUp, Monitor, StopCircle } from 'lucide-react';
 import { SHARE_EXPIRED_REMAINING_TEXT } from '../../services/connectionGuidance';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { FileTypeIcon } from '../FileTypeIcon';
-import { ProgressTrack, TransferProgressCard } from '../TransferProgress';
+import { AnimatedNumber, ProgressTrack, TransferProgressCard } from '../TransferProgress';
 
 const EASE_UI: [number, number, number, number] = [0.23, 1, 0.32, 1];
 
@@ -142,14 +142,15 @@ export const SenderUI: React.FC<SenderUIProps> = ({
 
   return (
     <div className="w-full max-w-xl mx-auto p-4 md:p-6 bg-white rounded-card shadow-card border border-slate-100 transition-colors animate-slide-up">
-      <div className="text-center mb-6">
+      <div className="mb-6 text-center">
         <h2 className="text-xl font-bold text-slate-800">发送文件</h2>
-        <p className="mt-2 text-sm text-slate-500">选择文件或文件夹，生成 6 位口令</p>
       </div>
 
       {state === TransferState.IDLE && (
         <div
-          className={`relative border-2 border-dashed rounded-card p-8 md:p-10 flex flex-col items-center justify-center cursor-pointer transition-ui motion-base group ${
+          role="group"
+          aria-label="添加文件或文件夹"
+          className={`relative flex flex-col items-center justify-center rounded-card border-2 border-dashed p-3 transition-ui motion-base group ${
             isDragOver
               ? 'border-brand-500 bg-brand-50 scale-[1.02] shadow-xl'
               : 'border-slate-300 hover:border-brand-400 hover:bg-slate-50'
@@ -158,20 +159,24 @@ export const SenderUI: React.FC<SenderUIProps> = ({
           <input type="file" id="file-upload" className="hidden" multiple onChange={handleFileSelect} />
           <input type="file" id="folder-upload" className="hidden" webkitdirectory="" directory="" onChange={handleFolderSelect} />
 
-          <div className={`w-16 h-16 bg-brand-50 text-brand-600 rounded-full flex items-center justify-center mb-4 transition-transform motion-base ${isDragOver ? 'scale-110 rotate-12' : 'group-hover:scale-110'}`}>
-            <Upload size={32} className={isDragOver ? 'text-brand-600' : 'text-brand-500'} />
-          </div>
-          <p className="text-xl font-medium text-slate-700">{isDragOver ? '松开添加' : '点击上传或拖拽'}</p>
-          <p className="text-sm text-slate-500 mt-2 mb-4">支持多文件、文件夹</p>
-
-          <label
-            htmlFor="folder-upload"
-            className="z-10 bg-white border border-slate-200 px-4 py-2 rounded-full text-sm text-slate-700 hover:bg-slate-50 hover:text-brand-600 transition-colors flex items-center gap-2 cursor-pointer shadow-sm"
-            onClick={(e) => e.stopPropagation()}
+          <button
+            type="button"
+            onClick={() => document.getElementById('file-upload')?.click()}
+            className="flex w-full cursor-pointer flex-col items-center justify-center rounded-2xl px-6 py-7 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-2 md:px-8 md:py-10"
           >
-            <Folder size={16} /> 选择文件夹
-          </label>
-          <label htmlFor="file-upload" className="absolute inset-0 cursor-pointer"></label>
+            <div className={`w-16 h-16 bg-brand-50 text-brand-600 rounded-full flex items-center justify-center mb-4 transition-transform motion-base ${isDragOver ? 'scale-110 rotate-12' : 'group-hover:scale-110'}`}>
+              <Upload size={32} className={isDragOver ? 'text-brand-600' : 'text-brand-500'} />
+            </div>
+            <p className="text-xl font-medium text-slate-700">{isDragOver ? '松开添加' : '点击或拖拽文件'}</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => document.getElementById('folder-upload')?.click()}
+            className="z-10 mb-2 mt-4 flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-700 shadow-sm transition-ui motion-fast hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-2"
+          >
+            <Folder size={16} aria-hidden="true" /> 选择文件夹
+          </button>
         </div>
       )}
 
@@ -198,7 +203,7 @@ export const SenderUI: React.FC<SenderUIProps> = ({
                 <p className="text-xs text-slate-500">总大小: {formatFileSize(metadata.totalSize)}</p>
               </div>
             )}
-            <button onClick={stopSharing} aria-label="返回" className="relative p-2 -m-2 rounded-full text-slate-400 hover:text-red-500 transition-colors after:absolute after:-inset-1 after:content-['']"><X size={20} /></button>
+            <button onClick={stopSharing} aria-label="取消选择" className="relative -m-2 rounded-full p-2 text-slate-400 transition-colors hover:text-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 after:absolute after:-inset-1 after:content-['']"><X size={20} /></button>
           </div>
 
           {metadata.files.length > 1 && (
@@ -207,23 +212,33 @@ export const SenderUI: React.FC<SenderUIProps> = ({
                 <span>文件列表 ({metadata.files.length})</span>
                 {showFileList ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
-              {showFileList && (
-                <div className="max-h-48 overflow-y-auto bg-white border-t border-slate-100 p-1">
-                  {selectedFiles.map((f, i) => (
-                    <div key={i} className="flex justify-between items-center text-xs py-1.5 px-3 hover:bg-slate-50 rounded">
-                      <div className="flex items-center gap-2 truncate flex-1 mr-4 min-w-0">
-                        <FileTypeIcon
-                          type={f.fileType}
-                          size={16}
-                          className="text-slate-400 shrink-0"
-                        />
-                        <span className="truncate text-slate-600">{f.name}</span>
-                      </div>
-                      <span className="text-slate-500 font-mono">{formatFileSize(f.size)}</span>
+              <AnimatePresence initial={false}>
+                {showFileList && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.18, ease: EASE_UI }}
+                    className="overflow-hidden border-t border-slate-100 bg-white"
+                  >
+                    <div className="max-h-48 overflow-y-auto p-1">
+                      {selectedFiles.map((f, i) => (
+                        <div key={i} className="flex justify-between items-center text-xs py-1.5 px-3 hover:bg-slate-50 rounded">
+                          <div className="flex items-center gap-2 truncate flex-1 mr-4 min-w-0">
+                            <FileTypeIcon
+                              type={f.fileType}
+                              size={16}
+                              className="shrink-0 text-slate-400"
+                            />
+                            <span className="truncate text-slate-600">{f.name}</span>
+                          </div>
+                          <span className="text-slate-500 font-mono">{formatFileSize(f.size)}</span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           )}
 
@@ -231,7 +246,7 @@ export const SenderUI: React.FC<SenderUIProps> = ({
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="text-xs text-slate-500 mb-1 block">有效期</label>
-                <select value={expiryOption} onChange={(e) => setExpiryOption(e.target.value)} className="w-full h-11 px-2 bg-white border border-slate-200 rounded-control text-sm text-slate-800">
+                <select value={expiryOption} onChange={(e) => setExpiryOption(e.target.value)} className="h-11 w-full rounded-control border border-slate-200 bg-white px-2 text-sm text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
                   <option value="10m">10 分钟</option>
                   <option value="1h">1 小时</option>
                   <option value="1d">1 天</option>
@@ -240,7 +255,7 @@ export const SenderUI: React.FC<SenderUIProps> = ({
               </div>
               <div>
                 <label className="text-xs text-slate-500 mb-1 block">自定义口令</label>
-                <input type="text" inputMode="numeric" maxLength={6} placeholder="随机 6 位（可选）" value={customCodeInput} onChange={(e) => setCustomCodeInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} className="w-full h-11 px-2 bg-white border border-slate-200 rounded-control text-sm text-slate-800" />
+                <input type="text" inputMode="numeric" maxLength={6} placeholder="随机 6 位（可选）" value={customCodeInput} onChange={(e) => setCustomCodeInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} className="h-11 w-full rounded-control border border-slate-200 bg-white px-2 text-sm text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300" />
               </div>
             </div>
             {errorMsg && <div className="text-red-500 text-sm flex items-center gap-2 bg-red-50 p-2 rounded"><AlertCircle size={16} /> {errorMsg}</div>}
@@ -346,7 +361,7 @@ export const SenderUI: React.FC<SenderUIProps> = ({
                 设备传输列表 ({individualStats.length})
               </h3>
               <div className="mt-1 divide-y divide-slate-100">
-                {individualStats.map((stat) => {
+                {individualStats.map((stat, index) => {
                   const statTone =
                     stat.status === 'completed' ? 'done' : stat.status === 'transferring' ? 'live' : 'waiting';
                   const statText =
@@ -362,7 +377,13 @@ export const SenderUI: React.FC<SenderUIProps> = ({
                   const isRelay = stat.connectionType.includes('中继');
 
                   return (
-                    <div key={stat.peerId} className="py-2.5">
+                    <motion.div
+                      key={stat.peerId}
+                      initial={reduceMotion ? false : { opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: reduceMotion ? 0 : index * 0.04, duration: 0.18, ease: EASE_UI }}
+                      className="py-2.5"
+                    >
                       <div className="flex items-center gap-2.5">
                         <StatusDot tone={statTone} />
                         <span
@@ -387,7 +408,14 @@ export const SenderUI: React.FC<SenderUIProps> = ({
                                 : 'text-slate-500'
                           }`}
                         >
-                          {statText}
+                          {stat.status === 'transferring' && !hasSingleDevice ? (
+                            <AnimatedNumber
+                              value={stat.progress}
+                              format={(latest) => `${Math.round(latest)}%`}
+                            />
+                          ) : (
+                            statText
+                          )}
                         </span>
                       </div>
                       {!hasSingleDevice && (
@@ -404,7 +432,7 @@ export const SenderUI: React.FC<SenderUIProps> = ({
                           </span>
                         </div>
                       )}
-                    </div>
+                    </motion.div>
                   );
                 })}
               </div>

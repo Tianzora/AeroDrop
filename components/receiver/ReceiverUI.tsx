@@ -158,17 +158,17 @@ export const ReceiverUI: React.FC<ReceiverUIProps> = ({
           </div>
           <div className="grid grid-cols-3 gap-3 w-full max-w-xs mb-8">
             {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
-              <button key={num} onClick={() => onDigitClick(num.toString())} className="h-14 sm:h-16 rounded-control bg-slate-50 text-slate-700 text-xl font-semibold tabular-nums hover:bg-slate-100 transition-colors border border-slate-100">
+              <button key={num} onClick={() => onDigitClick(num.toString())} className="h-14 sm:h-16 rounded-control bg-slate-50 text-slate-700 text-xl font-semibold tabular-nums transition-ui motion-fast hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-2 active:scale-[0.97] border border-slate-100">
                 {num}
               </button>
             ))}
-            <button onClick={onPasteFromClipboard} aria-label="粘贴 6 位口令" title="粘贴 6 位口令" className="h-14 sm:h-16 rounded-control bg-brand-50 text-brand-600 flex items-center justify-center hover:bg-brand-100 transition-colors border border-brand-100">
+            <button onClick={onPasteFromClipboard} aria-label="粘贴 6 位口令" title="粘贴 6 位口令" className="h-14 sm:h-16 rounded-control bg-brand-50 text-brand-600 flex items-center justify-center transition-ui motion-fast hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-2 active:scale-[0.97] border border-brand-100">
               <ClipboardPaste size={20} />
             </button>
-            <button onClick={() => onDigitClick('0')} className="h-14 sm:h-16 rounded-control bg-slate-50 text-slate-700 text-xl font-semibold tabular-nums hover:bg-slate-100 transition-colors border border-slate-100">
+            <button onClick={() => onDigitClick('0')} className="h-14 sm:h-16 rounded-control bg-slate-50 text-slate-700 text-xl font-semibold tabular-nums transition-ui motion-fast hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-2 active:scale-[0.97] border border-slate-100">
               0
             </button>
-            <button onClick={onBackspace} onContextMenu={(e) => { e.preventDefault(); onClear(); }} aria-label="删除" title="删除（长按清空）" className="h-14 sm:h-16 rounded-control bg-slate-50 text-slate-600 flex items-center justify-center hover:bg-slate-100 transition-colors border border-slate-100">
+            <button onClick={onBackspace} onContextMenu={(e) => { e.preventDefault(); onClear(); }} aria-label="删除" title="删除（长按清空）" className="h-14 sm:h-16 rounded-control bg-slate-50 text-slate-600 flex items-center justify-center transition-ui motion-fast hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-2 active:scale-[0.97] border border-slate-100">
               <Delete size={20} />
             </button>
           </div>
