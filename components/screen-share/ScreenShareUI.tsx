@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion, type Transition } from 'motion/react';
 import NumberFlow from '@number-flow/react';
 import { Monitor, AppWindow, PanelsTopLeft, StopCircle, Play, Volume1, AlertCircle, Copy, Check, Share2, Link2, Eye, Loader2, RefreshCw, X, MonitorUp, Maximize, Minimize, Volume2, VolumeX, PictureInPicture, AlertTriangle, LogOut, MessageCircle, MonitorOff, UserPlus, Users, Clock } from 'lucide-react';
 import * as Slider from '@radix-ui/react-slider';
@@ -77,6 +77,107 @@ const WindowStageSkeleton: React.FC<{ label?: string; showControls?: boolean; sh
     ) : null}
   </>
 );
+
+/**
+ * 房内「分段操作条」：slate-50 胶囊底 + 共享滑块。
+ * 滑块是同一个 layoutId 元素——状态切换时它在按钮之间滑行、随按钮变宽变窄而伸展；
+ * 增删按钮时其余按钮用 layout 弹簧分/合，新按钮从滑块里「分裂」出来，走的是同一套过渡。
+ * 弹簧取 SwiftUI .spring(response: 0.3, dampingFraction: 0.6) 的等价刚度/阻尼
+ * （stiffness=(2π/0.3)²≈438，damping=2·0.6·√438≈25）：收得住、只轻微过冲，即苹果的果冻手感。
+ */
+const ROOM_ACTION_SPRING: Transition = { type: 'spring', stiffness: 438, damping: 25, mass: 1 };
+
+type RoomActionTone = 'neutral' | 'brand' | 'danger' | 'warn';
+
+interface RoomActionItem {
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+  tone?: RoomActionTone;
+  /** 共享滑块是否停在这一项；同一条内只允许一项为 true。 */
+  active?: boolean;
+}
+
+/** 主操作：实心或描边胶囊本身，不再有凹槽轨道与轨道里的「滑块」。 */
+const ROOM_ACTION_ACTIVE: Record<RoomActionTone, string> = {
+  neutral: 'bg-white text-slate-900 ring-1 ring-slate-300 shadow-sm hover:bg-slate-50',
+  brand: 'bg-brand-600 text-white shadow-sm shadow-brand-600/25 hover:bg-brand-700',
+  danger: 'bg-red-50 text-red-700 ring-1 ring-red-200 hover:bg-red-100',
+  warn: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100',
+};
+
+/** 次要操作：纯文字胶囊，悬停才浮出淡底。 */
+const ROOM_ACTION_IDLE: Record<RoomActionTone, string> = {
+  neutral: 'text-slate-500 hover:bg-slate-100 hover:text-slate-700',
+  brand: 'text-slate-500 hover:bg-slate-100 hover:text-slate-700',
+  danger: 'text-red-600 hover:bg-red-50',
+  warn: 'text-amber-700 hover:bg-amber-50',
+};
+
+const RoomActionBar: React.FC<{
+  items: Array<RoomActionItem | null | false | undefined>;
+  label?: string;
+}> = ({ items, label = '房间操作' }) => {
+  const reduceMotion = useReducedMotion();
+  const visible = items.filter((item): item is RoomActionItem => Boolean(item));
+  // 分/合时整条轻轻收一下再弹回：苹果那种「果冻」的体感，不参与任何尺寸测量。
+  const layoutKey = visible.map((item) => item.id).join('|');
+  const [squash, setSquash] = useState(false);
+  useEffect(() => {
+    if (reduceMotion) return;
+    setSquash(true);
+    const timer = window.setTimeout(() => setSquash(false), 180);
+    return () => window.clearTimeout(timer);
+  }, [layoutKey, reduceMotion]);
+  const spring: Transition = reduceMotion ? { duration: 0 } : ROOM_ACTION_SPRING;
+
+  return (
+    <motion.div
+      role="group"
+      aria-label={label}
+      animate={{ scale: squash ? 0.995 : 1 }}
+      transition={spring}
+      className="mt-auto flex items-center gap-1.5"
+    >
+      <AnimatePresence initial={false} mode="popLayout">
+        {visible.map((item) => {
+          const tone = item.tone ?? 'neutral';
+          return (
+            <motion.button
+              key={item.id}
+              type="button"
+              layout
+              onClick={item.onClick}
+              transition={spring}
+              whileTap={reduceMotion ? undefined : { scale: 0.96 }}
+              initial={reduceMotion ? false : { opacity: 0, scale: 0.88, x: -6 }}
+              animate={{ opacity: 1, scale: 1, x: 0 }}
+              exit={reduceMotion ? undefined : { opacity: 0, scale: 0.88, x: -6 }}
+              className={`relative inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-[13px] font-semibold transition-colors motion-fast focus-visible:outline-none focus-visible:ring-2 ${
+                item.active ? ROOM_ACTION_ACTIVE[tone] : ROOM_ACTION_IDLE[tone]
+              } ${tone === 'danger' ? 'focus-visible:ring-red-200' : 'focus-visible:ring-slate-300'}`}
+            >
+              <AnimatePresence initial={false} mode="wait">
+                <motion.span
+                  key={item.label}
+                  initial={reduceMotion ? false : { opacity: 0, y: 3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduceMotion ? undefined : { opacity: 0, y: -3 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.14, ease: [0.23, 1, 0.32, 1] }}
+                  className="relative z-10 inline-flex min-w-0 items-center gap-1.5"
+                >
+                  {item.icon}
+                  <span className="truncate">{item.label}</span>
+                </motion.span>
+              </AnimatePresence>
+            </motion.button>
+          );
+        })}
+      </AnimatePresence>
+    </motion.div>
+  );
+};
 
 export type ScreenShareViewerConnectingStage = 'fetching_ice' | 'connecting_signaling' | 'connecting_media' | 'waiting_stream' | '';
 
@@ -973,24 +1074,12 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
 
         {viewerSharePaused && shareLinkCard}
         {viewerSharePaused && !slotActiveIsOther && (
-          <div className="mb-3.5 mt-auto flex items-center gap-2">
-            <button
-              type="button"
-              onClick={startScreenShare}
-              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition-colors motion-fast hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 active:scale-[0.985]"
-            >
-              <Play size={17} fill="currentColor" />
-              开始共享
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowEndConfirm(true)}
-              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-red-200 bg-white text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
-            >
-              <LogOut size={17} />
-              {leaveLabel}
-            </button>
-          </div>
+          <RoomActionBar
+            items={[
+              { id: 'start', label: '开始共享', icon: <Play size={17} fill="currentColor" />, onClick: startScreenShare, tone: 'brand', active: true },
+              { id: 'leave', label: leaveLabel, icon: <LogOut size={17} />, onClick: () => setShowEndConfirm(true), tone: 'danger' },
+            ]}
+          />
         )}
 
         {viewerWaitingForShare && !isViewing && !isConnecting && !slotActiveIsOther && (
@@ -998,7 +1087,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className="relative mb-3.5 aspect-video overflow-hidden rounded-[16px] border border-slate-100 bg-slate-900 shadow-sm"
+              className="relative mb-6 aspect-video overflow-hidden rounded-[16px] border border-slate-100 bg-slate-900 shadow-sm"
             >
               <WindowStageSkeleton label="对方还没有开始共享，正在等待…" />
               <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
@@ -1009,24 +1098,12 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
               </div>
             </div>
             {shareLinkCard}
-            <div className="mt-auto flex items-center gap-2">
-              <button
-                type="button"
-                onClick={startScreenShare}
-                className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition-colors motion-fast hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 active:scale-[0.985]"
-              >
-                <Play size={17} fill="currentColor" />
-                开始共享
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowEndConfirm(true)}
-                className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-red-200 bg-white text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
-              >
-                <LogOut size={17} />
-                {leaveLabel}
-              </button>
-            </div>
+            <RoomActionBar
+              items={[
+                { id: 'start', label: '开始共享', icon: <Play size={17} fill="currentColor" />, onClick: startScreenShare, tone: 'brand', active: true },
+                { id: 'leave', label: leaveLabel, icon: <LogOut size={17} />, onClick: () => setShowEndConfirm(true), tone: 'danger' },
+              ]}
+            />
           </>
         )}
 
@@ -1034,7 +1111,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
           <>
             <div
               ref={viewerContainerRef}
-              className={`mb-6 relative group overflow-hidden border border-slate-200 bg-slate-900 shadow-sm ${
+              className={`mb-6 relative group overflow-hidden border border-slate-100 bg-slate-900 shadow-sm ${
                 viewerFullscreen ? 'flex h-screen items-center justify-center rounded-none' : 'aspect-video rounded-[16px]'
               }`}
               onPointerEnter={revealControls}
@@ -1071,7 +1148,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
               <div
                 role="group"
                 aria-label="观看控制"
-                className={`absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/15 bg-black/70 p-1 pl-1.5 shadow-lg backdrop-blur transition-opacity motion-base ${
+                className={`absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/20 bg-black/65 p-1.5 shadow-lg backdrop-blur transition-opacity motion-base ${
                   controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
                 }`}
               >
@@ -1155,37 +1232,41 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
 
             {/* 他人也在共享槽时，下面统一的操作条已含离开/结束房间，这里不再重复一颗。 */}
             {!slotActiveIsOther && (
-              <div className="mt-auto flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-1">
-                <button
-                  type="button"
-                  onClick={() => setShowEndConfirm(true)}
-                  className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-red-600 transition-colors motion-fast hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200 active:scale-[0.985]"
-                >
-                  <LogOut size={16} />
-                  {leaveLabel}
-                </button>
-              </div>
+              <RoomActionBar
+                items={[
+                  {
+                    id: 'leave',
+                    label: leaveLabel,
+                    icon: <LogOut size={16} />,
+                    onClick: () => setShowEndConfirm(true),
+                    tone: 'danger',
+                  },
+                ]}
+              />
             )}
           </>
         )}
 
         {slotActiveIsOther && (
-          <div className="mt-auto flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-1">
-            <button
-              onClick={() => setShowTakeoverConfirm(true)}
-              className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-white px-3 text-[12px] font-semibold text-amber-700 shadow-sm ring-1 ring-amber-200/70 transition-colors motion-fast hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 active:scale-[0.985] sm:text-[13px]"
-            >
-              <MonitorUp size={16} />
-              顶替共享
-            </button>
-            <button
-              onClick={() => setShowEndConfirm(true)}
-              className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-[12px] font-semibold text-red-600 transition-ui motion-fast hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 active:scale-[0.985] sm:text-[13px]"
-            >
-              <LogOut size={16} />
-              {leaveLabel}
-            </button>
-          </div>
+          <RoomActionBar
+            items={[
+              {
+                id: 'takeover',
+                label: '顶替共享',
+                icon: <MonitorUp size={16} />,
+                onClick: () => setShowTakeoverConfirm(true),
+                tone: 'warn',
+                active: true,
+              },
+              {
+                id: 'leave',
+                label: leaveLabel,
+                icon: <LogOut size={16} />,
+                onClick: () => setShowEndConfirm(true),
+                tone: 'danger',
+              },
+            ]}
+          />
         )}
 
         {!isViewing && !isConnecting && (
@@ -1363,7 +1444,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                   initial={reduceMotion ? false : { opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.23, 1, 0.32, 1] }}
-                  className="relative mb-3.5 flex min-h-[320px] flex-1 flex-col items-center justify-center overflow-hidden rounded-[16px] border border-slate-100 bg-slate-900 px-6 text-center shadow-sm"
+                  className="relative mb-6 flex min-h-[320px] flex-1 flex-col items-center justify-center overflow-hidden rounded-[16px] border border-slate-100 bg-slate-900 px-6 text-center shadow-sm"
                 >
                   <WindowStageSkeleton showControls={false} showBody={false} />
                   <div className="absolute inset-0 bg-slate-950/45" aria-hidden="true" />
@@ -1385,22 +1466,25 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
                   </div>
                 </motion.div>
                 {shareLinkCard}
-                <div className="mt-auto flex items-center gap-2">
-                  <button
-                    onClick={startScreenShare}
-                    className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white transition-colors motion-fast hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 active:scale-[0.985]"
-                  >
-                    <Play size={17} fill="currentColor" />
-                    开始共享
-                  </button>
-                  <button
-                    onClick={() => setShowEndConfirm(true)}
-                    className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-red-200 bg-white px-3 text-sm font-semibold text-red-600 transition-ui motion-fast hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200 active:scale-[0.985]"
-                  >
-                    <LogOut size={17} />
-                    {leaveLabel}
-                  </button>
-                </div>
+                <RoomActionBar
+                  items={[
+                    {
+                      id: 'start',
+                      label: '开始共享',
+                      icon: <Play size={17} fill="currentColor" />,
+                      onClick: startScreenShare,
+                      tone: 'brand',
+                      active: true,
+                    },
+                    {
+                      id: 'leave',
+                      label: leaveLabel,
+                      icon: <LogOut size={17} />,
+                      onClick: () => setShowEndConfirm(true),
+                      tone: 'danger',
+                    },
+                  ]}
+                />
               </>
             )}
 
@@ -1444,48 +1528,32 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
             )}
 
             {(isSharing || sharePaused) && (
-              <div className="mt-auto flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-1">
-                {isSharing && (
-                  <button
-                    onClick={changeScreenSource}
-                    className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-medium text-slate-600 transition-colors motion-fast hover:bg-white hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 sm:text-[13px]"
-                  >
-                    <MonitorUp size={15} />
-                    切换窗口
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={isSharing ? stopScreenShare : onResumeShare}
-                  className={`inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-semibold transition-colors motion-fast active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 sm:text-[13px] ${
-                    isSharing
-                      ? 'bg-white text-slate-800 shadow-sm ring-1 ring-slate-200/70 hover:bg-slate-50 focus-visible:ring-slate-300'
-                      : 'bg-brand-600 text-white hover:bg-brand-700 focus-visible:ring-brand-300'
-                  }`}
-                >
-                  {/* 按钮只做状态文案/图标的淡入淡出；不用 layout 动画，避免切换互动时按钮位移。 */}
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.span
-                      key={isSharing ? 'stop' : 'start'}
-                      initial={reduceMotion ? false : { opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: reduceMotion ? 0 : 0.12 }}
-                      className="inline-flex items-center gap-1.5"
-                    >
-                      {isSharing ? <StopCircle size={16} /> : <Play size={16} fill="currentColor" />}
-                      {isSharing ? '停止共享' : '开始共享'}
-                    </motion.span>
-                  </AnimatePresence>
-                </button>
-                <button
-                  onClick={() => setShowEndConfirm(true)}
-                  className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-semibold text-red-600 transition-ui motion-fast hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200 active:scale-[0.985] sm:text-[13px]"
-                >
-                  <LogOut size={16} />
-                  {leaveLabel}
-                </button>
-              </div>
+              <RoomActionBar
+                label="共享操作"
+                items={[
+                  isSharing && {
+                    id: 'switch',
+                    label: '切换窗口',
+                    icon: <MonitorUp size={15} />,
+                    onClick: changeScreenSource,
+                  },
+                  {
+                    id: 'toggle',
+                    label: isSharing ? '停止共享' : '开始共享',
+                    icon: isSharing ? <StopCircle size={16} /> : <Play size={16} fill="currentColor" />,
+                    onClick: isSharing ? stopScreenShare : onResumeShare ?? startScreenShare,
+                    tone: isSharing ? 'neutral' : 'brand',
+                    active: true,
+                  },
+                  {
+                    id: 'leave',
+                    label: leaveLabel,
+                    icon: <LogOut size={16} />,
+                    onClick: () => setShowEndConfirm(true),
+                    tone: 'danger',
+                  },
+                ]}
+              />
             )}
 
           </>
