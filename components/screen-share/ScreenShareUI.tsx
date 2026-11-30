@@ -79,9 +79,10 @@ const WindowStageSkeleton: React.FC<{ label?: string; showControls?: boolean; sh
 );
 
 /**
- * 房内「分段操作条」：slate-50 胶囊底 + 共享滑块。
- * 滑块是同一个 layoutId 元素——状态切换时它在按钮之间滑行、随按钮变宽变窄而伸展；
- * 增删按钮时其余按钮用 layout 弹簧分/合，新按钮从滑块里「分裂」出来，走的是同一套过渡。
+ * 房内「胶囊操作条」：一排各自独立的胶囊按钮，没有凹槽轨道和轨道里的滑块；
+ * 主操作就是实心或描边的胶囊本身，次要操作是纯文字胶囊、悬停才浮出淡底。
+ * 增删按钮时其余按钮用 layout 弹簧分/合，新按钮从 opacity 0、scale 0.88、x -6 弹入、离开同值淡出；
+ * 整条在按钮集合变化时先轻收一下（scale 0.995、约 180ms）再回弹，文案切换在同一颗按钮内 0.14s 快换。
  * 弹簧取 SwiftUI .spring(response: 0.3, dampingFraction: 0.6) 的等价刚度/阻尼
  * （stiffness=(2π/0.3)²≈438，damping=2·0.6·√438≈25）：收得住、只轻微过冲，即苹果的果冻手感。
  */
@@ -95,7 +96,7 @@ interface RoomActionItem {
   icon: React.ReactNode;
   onClick: () => void;
   tone?: RoomActionTone;
-  /** 共享滑块是否停在这一项；同一条内只允许一项为 true。 */
+  /** 是否为主操作（实心/描边胶囊）；同一条内只允许一项为 true。 */
   active?: boolean;
 }
 
