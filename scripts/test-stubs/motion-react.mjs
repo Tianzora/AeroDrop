@@ -136,6 +136,9 @@ export const AnimatePresence = ({ children }) =>
 
 export const useReducedMotion = () => false;
 
+/** 拖拽控制在测试里只要求存在：不启动手势，也不改 DOM。 */
+export const useDragControls = () => ({ start: () => {}, stop: () => {} });
+
 export const motionValue = (initial) => new StubMotionValue(initial);
 
 export const useMotionValue = (initial) => {

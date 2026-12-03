@@ -29,6 +29,11 @@ export interface ChatPanelProps {
   localProfile?: LocalProfile;
   /** 房间内其它成员身份，键为真实 peerId。 */
   peerProfiles?: Record<string, DisplayProfile>;
+  /**
+   * card=页面里自带外框的白卡（默认）；bare=外面已经有抽屉等外壳，只保留内部结构，
+   * 去掉圆角/描边/阴影与 384px 最小高度。
+   */
+  chrome?: 'card' | 'bare';
   className?: string;
 }
 
@@ -162,6 +167,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   localPeerId = null,
   localProfile,
   peerProfiles,
+  chrome = 'card',
   className = '',
 }) => {
   const [draft, setDraft] = useState('');
@@ -185,7 +191,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   return (
     <aside
       id="room-chat-panel"
-      className={`flex h-full min-h-96 flex-col overflow-hidden rounded-card border border-slate-100 bg-white shadow-card transition-colors ${className}`}
+      className={`flex h-full flex-col overflow-hidden bg-white ${
+        chrome === 'bare' ? 'min-h-0' : 'min-h-96 rounded-card border border-slate-100 shadow-card transition-colors'
+      } ${className}`}
       aria-label="房间聊天"
     >
       <div className="flex items-start gap-2 border-b border-slate-100 px-4 py-3.5">

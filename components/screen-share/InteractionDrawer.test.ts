@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  DRAWER_DISMISS_VELOCITY,
+  resolveDrawerMetrics,
+  resolveInteractionPanelLayout,
+  shouldDismissInteractionDrawer,
+} from './InteractionDrawer.tsx';
+
+test('布局分档：<640 抽屉、640–1260 卡内堆叠、>1260 且放得下才浮层', () => {
+  // 窄屏永远不堆在卡片里，即使上一次桌面浮层的 rect 还残留。
+  assert.equal(resolveInteractionPanelLayout('floating', true, false), 'drawer');
+  assert.equal(resolveInteractionPanelLayout('floating', true, true), 'drawer');
+  // 中宽（640–1260）沿用卡内堆叠。
+  assert.equal(resolveInteractionPanelLayout('floating', false, false), 'inline');
+  // 桌面右侧放得下才是浮层。
+  assert.equal(resolveInteractionPanelLayout('floating', false, true), 'floating');
+  // demo 的 inline 覆盖优先于一切。
+  assert.equal(resolveInteractionPanelLayout('inline', true, false), 'inline');
+  assert.equal(resolveInteractionPanelLayout('inline', false, true), 'inline');
+});
+
+test('抽屉高度：默认占视口 78%，键盘弹出时贴住 visualViewport 并收紧', () => {
+  // 390×844 手机，无键盘。
+  assert.deepEqual(
+    resolveDrawerMetrics({ layoutViewportHeight: 844, visualViewportHeight: 844, visualViewportOffsetTop: 0 }),
+    { height: 658, bottom: 0 },
+  );
+  // 键盘弹出：可视区 500，抽屉让到 492（留 8px 呼吸），底边贴可视区底。
+  assert.deepEqual(
+    resolveDrawerMetrics({ layoutViewportHeight: 844, visualViewportHeight: 500, visualViewportOffsetTop: 0 }),
+    { height: 492, bottom: 344 },
+  );
+  // iOS 把可视区上移时，bottom 跟着抬高，输入框不会被键盘盖住。
+  assert.deepEqual(
+    resolveDrawerMetrics({ layoutViewportHeight: 844, visualViewportHeight: 400, visualViewportOffsetTop: 50 }),
+    { height: 392, bottom: 394 },
+  );
+  // 极端矮可视区：保留 240px 的最小可用高度。
+  assert.deepEqual(
+    resolveDrawerMetrics({ layoutViewportHeight: 844, visualViewportHeight: 200, visualViewportOffsetTop: 0 }),
+    { height: 240, bottom: 644 },
+  );
+});
+
+test('下拉关闭：超过 25% 高度或甩速超过阈值', () => {
+  const height = 600;
+  assert.equal(shouldDismissInteractionDrawer({ offsetY: height * 0.25, velocityY: 0, height }), false);
+  assert.equal(shouldDismissInteractionDrawer({ offsetY: height * 0.25 + 1, velocityY: 0, height }), true);
+  assert.equal(shouldDismissInteractionDrawer({ offsetY: 0, velocityY: DRAWER_DISMISS_VELOCITY + 1, height }), true);
+  assert.equal(shouldDismissInteractionDrawer({ offsetY: 0, velocityY: -800, height }), false);
+});

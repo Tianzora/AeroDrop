@@ -253,3 +253,18 @@ test('MemberRow 渲染头像昵称，自己带「你」标记', () => {
   assert.match(markup, /小鱼/);
   assert.match(markup, /你/);
 });
+
+test('chrome="bare" 交给抽屉外壳：不带圆角/描边/阴影与 384px 最小高度', () => {
+  const markup = render({ chrome: 'bare' });
+  // 只看外层 <aside> 的 class：内部分隔线仍会有 border-slate-100。
+  const asideTag = markup.slice(0, markup.indexOf('>'));
+
+  assert.match(asideTag, /aria-label="房间聊天"/);
+  assert.match(asideTag, /min-h-0/);
+  assert.doesNotMatch(asideTag, /rounded-card/);
+  assert.doesNotMatch(asideTag, /border-slate-100/);
+  assert.doesNotMatch(asideTag, /shadow-card/);
+  assert.doesNotMatch(asideTag, /min-h-96/);
+  // 卡片态仍然是自带外框的白卡。
+  assert.match(render().slice(0, render().indexOf('>')), /rounded-card/);
+});
