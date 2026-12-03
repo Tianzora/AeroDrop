@@ -173,7 +173,11 @@ const openChatViewerWithFrames = async (createViewer: () => Promise<Page>): Prom
       await waitForViewerFrames(viewer);
       return viewer;
     } catch (error) {
-      lastError = error;
+      // 失败时把观看页当前可读文本带进错误里，否则只能看到「没有首帧」。
+      const body = await viewer.locator('body').innerText().catch(() => '');
+      lastError = new Error(
+        `${error instanceof Error ? error.message : String(error)}; viewer page text: ${body.replace(/\s+/g, ' ').slice(0, 300)}`,
+      );
       await viewer.context().close();
     }
   }
@@ -207,10 +211,10 @@ const blockRoomChatSignaling = async (page: Page): Promise<void> => {
 };
 
 const openChatPanel = async (page: Page): Promise<void> => {
-  // 右侧「互动」卡默认收起，必须先点主卡里的「加入聊天房间」。
+  // 右侧「互动」卡默认收起，必须先点共享卡右上角的「互动」触发器展开。
   const panel = page.locator('aside[aria-label="房间聊天"]');
   if (!(await panel.isVisible().catch(() => false))) {
-    await page.getByRole('button', { name: '加入聊天房间' }).click();
+    await page.getByRole('button', { name: /互动/ }).click();
   }
   await expect(panel).toBeVisible({ timeout: 10_000 });
 };
@@ -295,14 +299,18 @@ test.describe('screen share', () => {
         })
         .toBeGreaterThan(first.frames);
 
-      await expect(page.getByText('1 人观看')).toBeVisible({ timeout: 20_000 });
+      // 观众数徽标：可见数字由 NumberFlow 渲染在 aria-hidden 容器里，可读文本是同值的
+      // sr-only 孪生节点（ScreenShareUI 的「{n} 位观众正在观看」），所以按它断言。
+      await expect(page.getByText('1 位观众正在观看', { exact: true })).toBeVisible({
+        timeout: 20_000,
+      });
     } finally {
       await viewer.context().close();
     }
 
     // 观众离开后分享端的计数归零（0 时整个徽标不渲染）。分享端要先等浏览器判
     // ICE disconnected（常见约 5s，慢时更久），再过 12s grace 才关闭该 call，所以给 35s。
-    await expect(page.getByText(/\d+ 人观看/)).toHaveCount(0, { timeout: 35_000 });
+    await expect(page.getByText(/\d+ 位观众正在观看/)).toHaveCount(0, { timeout: 35_000 });
     await expect(page.getByText('正在共享')).toBeVisible();
   });
 
@@ -1000,9 +1008,14 @@ test.describe('screen share', () => {
       throw lastError;
     };
 
+    // 只读 sr-only 孪生节点：可见数字是 aria-hidden 里的 NumberFlow，innerText 拆成
+    // 「6」「位观众正在观看」两段，读不出整句，也不能靠空白拼接。
     const activeViewerCount = async (): Promise<number> =>
       page.evaluate(() => {
-        const match = document.body.innerText.match(/(\d+) 人观看/);
+        const text = Array.from(document.querySelectorAll('span.sr-only'))
+          .map((el) => el.textContent ?? '')
+          .join(' ');
+        const match = text.match(/(\d+) 位观众正在观看/);
         return match ? Number(match[1]) : 0;
       });
 
@@ -1026,7 +1039,9 @@ test.describe('screen share', () => {
           throw error;
         }
       }
-      await expect(page.getByText('6 人观看')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('6 位观众正在观看', { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
 
       const extra = await openViewer(browser, shareLink, '人数已满');
       viewers.push(extra);
@@ -1151,6 +1166,11 @@ test.describe('screen share', () => {
     page,
   }) => {
     test.slow();
+    // 多观众用例会连续发出十几条 offer，把同一出口 IP 的配额（SIGNALING_OFFER_RATE_LIMIT：
+    // 24 条/60s，超限后整出口静默 60s）吃满。重新共享时观看端要再发 offer 才能恢复画面，
+    // 撞上限流就会停在「等待观众加入」，看起来像「重新共享后画面不恢复」的回归。
+    // 先等满一个静默窗口，让这个用例只验证它自己声称的行为。
+    await page.waitForTimeout(63_000);
     await page.goto('/');
     await ensureDisplayCapture(page);
     await startSharing(page);
@@ -1236,9 +1256,12 @@ test.describe('screen share', () => {
       });
 
       // 静音只 replaceTrack，不重协商；再取消静音仍保持同一房间连接。
-      await page.getByRole('button', { name: '静音', exact: true }).click();
+      // 共享端预览层也有自己的「静音」（自检声音），按角色名会撞 strict mode；
+      // 这里只操作「互动」卡里的房间语音按钮。
+      const voicePanel = page.locator('aside[aria-label="房间聊天"]');
+      await voicePanel.getByRole('button', { name: '静音', exact: true }).click();
       await expect(page.getByText(/已静音 · 正在收听 1 位成员/)).toBeVisible({ timeout: 10_000 });
-      await page.getByRole('button', { name: '取消静音', exact: true }).click();
+      await voicePanel.getByRole('button', { name: '取消静音', exact: true }).click();
       await expect(page.getByText(/麦克风已开启 · 正在和 1 位成员通话/)).toBeVisible({
         timeout: 10_000,
       });
@@ -1389,7 +1412,11 @@ test.describe('screen share', () => {
     const viewerErrors = collectPageErrors(viewer);
     try {
       await openChatPanel(viewer);
-      await expect(viewer.getByText('未连接', { exact: true })).toBeVisible({ timeout: 30_000 });
+      // 聊天降级的可见信号是空态标题「聊天尚未连接」（ChatPanel.tsx:254，!canCompose）；
+      // 顶栏此时仍显示「连接中」，不能当作未连接断言。
+      await expect(viewer.getByText('聊天尚未连接', { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
       // 原共享/停止共享照旧可用。
       await page.getByRole('button', { name: '停止共享' }).click();
       await expect(page.getByRole('button', { name: '开始共享' })).toBeVisible({
@@ -1420,7 +1447,11 @@ test.describe('screen share', () => {
     try {
       const first = await waitForViewerFrames(viewer);
       await openChatPanel(viewer);
-      await expect(viewer.getByText('未连接', { exact: true })).toBeVisible({ timeout: 30_000 });
+      // 聊天降级的可见信号是空态标题「聊天尚未连接」（ChatPanel.tsx:254，!canCompose）；
+      // 顶栏此时仍显示「连接中」，不能当作未连接断言。
+      await expect(viewer.getByText('聊天尚未连接', { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
       await expect
         .poll(async () => (await sampleVideos(viewer)).frames, {
           timeout: 10_000,
