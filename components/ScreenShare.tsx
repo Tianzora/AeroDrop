@@ -1,5 +1,25 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { loadPeerRuntime, type Peer, type MediaConnection, type DataConnection } from '../services/peerRuntime';
+import { useRoomChat } from '../services/chat/useRoomChat';
+import {
+  createChatHistoryFrame,
+  isChatHistoryFrame,
+  readChatHistoryFrame,
+} from '../services/chat/chatHistorySync';
+import { useRoomVoice } from '../services/voice/useRoomVoice';
+import { useLocalProfile } from '../services/profile/useLocalProfile';
+import {
+  createPeerProfileListMessage,
+  createPeerProfileMessage,
+  isPeerProfileListMessage,
+  isPeerProfileMessage,
+  mergePeerProfile,
+  removePeerProfile,
+  sanitizePeerProfile,
+  sanitizePeerProfileMap,
+  withSelfProfile,
+  type DisplayProfile,
+} from '../services/screenShare/peerProfile';
 import { getIceConfig } from '../services/stunService';
 import {
   getPreferredScreenShareCodecOrder,
@@ -38,6 +58,7 @@ import {
   CONNECTION_TIMINGS,
   SCREEN_SHARE_LIMITS,
   SCREEN_SHARE_VIEWER_CONNECT_TIMEOUT_MS,
+  SCREEN_SHARE_VIEWER_WAIT_TERMINAL_MS,
 } from '../constants/transfer';
 import { SIGNALING_OFFER_RATE_LIMIT } from '../constants/signaling';
 import {
@@ -87,78 +108,56 @@ import {
 import { planShareRoomExpiryCheck } from '../services/screenShare/shareRoomExpiry';
 import { describeRetryCooldown } from '../services/screenShare/retryCooldown';
 import { createShareStartNotice } from '../services/screenShare/shareStartNotice';
+import { pauseActiveCallVideo, planRemoteShareEnded, planRestartScreenShare, planStopScreenShare } from '../services/screenShare/roomShareLifecycle';
+import { createRoomClosed, createRoomShareLeave, createRoomShareRequest, createRoomShareState, isRoomShareControl, planRoomShareRequest, type RoomShareRequestAction } from '../services/screenShare/roomShareControl';
+import { startBandwidthMonitoring as startRoomBandwidthMonitoring } from '../services/screenShare/bandwidthMonitor';
 
 interface ScreenShareProps {
   onNotification: (message: string, type: 'success' | 'info' | 'error') => void;
   initialViewId?: string;
   /** 共享/观看/建连进行中时为 true：页面滑动据此禁用，避免误触切换页面中断画面 */
   onBusyChange?: (busy: boolean) => void;
+  /** 演示/窄容器：互动面板使用内联布局，而非视口 fixed 浮层。 */
+  interactionPanelMode?: 'floating' | 'inline';
 }
 
 type QualityLevel = ScreenShareQualityLevel;
 
-const isEmbeddedFrame = () =>
-  typeof window !== 'undefined' && window.self !== window.top;
+/** 远端共享结束的显式语义：stopped=只停共享，left=分享方离开页面/房间。 */
+type RemoteShareEndReason = 'stopped' | 'left' | 'room-closed';
 
-const hasUserActivation = (): boolean => {
-  const activation = (navigator as Navigator & { userActivation?: { isActive: boolean } })
-    .userActivation;
-  return activation ? activation.isActive : true;
+const REMOTE_SHARE_END_LABELS: Record<RemoteShareEndReason, string> = {
+  stopped: '共享方已停止共享',
+  left: '共享方已离开页面，屏幕共享已结束',
+  'room-closed': '房主已结束房间',
 };
 
-/**
- * 观众的媒体连接是否还在跑。信令错误要不要落红条看这一条（见 viewerErrorSurface）。
- */
-const viewerMediaIsHealthy = (connection: MediaConnection | null): boolean =>
-  connection?.peerConnection?.connectionState === 'connected';
+import {
+  describeCaptureError,
+  findLiveAudioSender,
+  findLiveVideoSender,
+  isEmbeddedFrame,
+  readRateLimitLayer,
+  readRetryAfterMs,
+  viewerMediaIsHealthy,
+} from '../services/screenShare/screenShareHelpers';
 
-/**
- * 信令层把 Retry-After 挂在 error 上（`retryAfterMs`）。
- * 拿不到就返回 null，由调用方退回出口配额的静默期兜底——倒计时宁可偏长，
- * 也不能显示「立刻可重试」。
- */
-const readRetryAfterMs = (error: unknown): number | null => {
-  const value = (error as { retryAfterMs?: unknown } | null)?.retryAfterMs;
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
-};
-
-/**
- * 拒绝来自哪一层额度。
- *
- * 旧实现把所有 `rate-limited` 当成「请求太频繁」，于是每出口会话数被占满（12 个/IP，
- * 由别的标签页拿着）也会显示「60 秒后可重试」——而 60 秒后名额仍被占着，用户只会在
- * 同一个错误上反复点。服务端已经标了 `limit`，这里只做读取与兜底。
- */
-const readRateLimitLayer = (error: unknown): 'session' | 'offer' | null => {
-  const limit = (error as { limit?: unknown } | null)?.limit;
-  if (limit === 'session' || limit === 'offer') return limit;
-  return null;
-};
-
-const describeCaptureError = (error: unknown): ScreenCaptureFailure =>
-  describeScreenCaptureFailure(error, {
-    embedded: isEmbeddedFrame(),
-    userActivation: hasUserActivation(),
-  });
-
-/**
- * 找到已经协商出来的音频 sender。不能看 sender.track：replaceTrack(null) 之后它会变成 null，
- * 但 transceiver 的 receiver 仍保留 audio 方向，之后换回带音频的源还能继续复用。
- */
-const findLiveAudioSender = (pc: RTCPeerConnection | undefined): RTCRtpSender | null => {
-  const transceiver = pc
-    ?.getTransceivers()
-    .find((item) => item.receiver.track?.kind === 'audio' && item.direction !== 'stopped');
-  return transceiver?.sender ?? null;
-};
-
-export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initialViewId, onBusyChange }) => {
+export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initialViewId, onBusyChange, interactionPanelMode }) => {
   const [isSharing, setIsSharing] = useState(false);
   const [isViewing, setIsViewing] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
+  // 观看端的「画面暂停」是独立于 isConnecting 的稳定态：分享方停共享或本端点「停止观看」
+  // 都停留在这个状态里，保留房间/聊天，只把画面区换成占位，不把人赶回落地页。
+  const [viewerSharePaused, setViewerSharePaused] = useState(false);
+  const [viewerReconnecting, setViewerReconnecting] = useState(false);
+  // 房主已在房间、但还没开始共享：观看端保留 peer/聊天，进入等待态而不是重连/超时。
+  const [viewerWaitingForShare, setViewerWaitingForShare] = useState(false);
 
   // 共享/观看/建连中切走页面会直接结束画面：这几种状态都禁用侧滑切换。
   const isBusyForNavigation = isSharing || isViewing || isConnecting;
+  useEffect(() => {
+    isSharingRef.current = isSharing;
+  }, [isSharing]);
   useEffect(() => {
     onBusyChange?.(isBusyForNavigation);
   }, [isBusyForNavigation, onBusyChange]);
@@ -198,25 +197,45 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
   const [copied, setCopied] = useState(false);
   const [viewerCount, setViewerCount] = useState(0);
   const [targetSharerId, setTargetSharerId] = useState<string | null>(null);
-
+  // 房间级单一共享槽：null = 空闲；字符串 = 当前 sharer 的 peerId。房主权威、全员一致。
+  const [activeSharerId, setActiveSharerId] = useState<string | null>(null);
+  const [localPeerId, setLocalPeerId] = useState<string | null>(null);
 
   const [needsPlayClick, setNeedsPlayClick] = useState(false);
 
+  // 房间控制帧先送到 ref，再由下方稳定回调处理；chat hook 不直接依赖组件的闭包状态。
+  const roomControlHandlerRef = useRef<(message: unknown, sourcePeerId: string) => void>(() => {});
+
+  // —— 房间聊天（M1 文本）——
+  // 会话/环形缓冲/去重/限流/导出都在 useRoomChat 里；停画面不重建会话，聊天不中断。
+  const chat = useRoomChat({
+    onNotify: onNotification,
+    onControl: (message, sourcePeerId) => roomControlHandlerRef.current(message, sourcePeerId),
+  });
+
+  // —— 房间语音（M2）——
+  // 复用 room DataConnection 预留的 audio transceiver；共享开停与顶替都不会重建它。
+  const voice = useRoomVoice();
+
+  // —— 本机身份与房间成员身份（纯呈现层，不参与 peer 校验/聊天去重）——
+  const { profile: localProfile } = useLocalProfile();
+  const localProfileRef = useRef(localProfile);
+  useEffect(() => {
+    localProfileRef.current = localProfile;
+  }, [localProfile]);
+  // 键为真实 conn.peer，值是对方广播的昵称/头像。
+  const [peerProfiles, setPeerProfiles] = useState<Record<string, DisplayProfile>>({});
+  const peerProfilesRef = useRef<Record<string, DisplayProfile>>({});
 
   const hasInitialConnectedRef = useRef(false);
 
-
   const videoRef = useRef<HTMLVideoElement>(null);
-
 
   const streamRef = useRef<MediaStream | null>(null);
 
-
   const peerRef = useRef<Peer | null>(null);
 
-
   const mediaConnectionRef = useRef<MediaConnection | null>(null);
-
 
   const activeCallsRef = useRef<MediaConnection[]>([]);
 
@@ -246,6 +265,16 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
   // 本次观众连接已经因为「分享者暂时查不到」重试过几次（分享端重建 Peer 期间会这样）。
   const shareUnavailableAttemptsRef = useRef(0);
   const remoteShareEndHandledRef = useRef(false);
+  // 本次观众会话是否已经收到过画面：区分「首连就失败」和「看着看着分享端崩了」。
+  const viewerHadStreamRef = useRef(false);
+  // 分享方异常退出时，观看端等待恢复的兜底定时器。
+  const viewerWaitTerminalTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // 事件回调闭包里读不到最新 state，用它判断「分享方重新开始时观看端是否仍停在占位态」。
+  const viewerSharePausedRef = useRef(false);
+  // 同上：call 被房主以「还没开始共享」关闭时，需要同步判断当前是否处于等待态。
+  const viewerWaitingForShareRef = useRef(false);
+  // 分享端通过数据通道明确告知「还没开始共享」，优先于 ShareSlot 快照的到达时序。
+  const remoteShareNotStartedRef = useRef(false);
   // 分享链接是否真的发布过（信令 open、拿到 peerId、屏幕上有链接可复制）。
   // 房号登记成功 ≠ 链接可见：登记完成后还要等 WS 握手，信令一直起不来时用户从没见过链接，
   // 终态就不能说「此前分享的链接已失效」。
@@ -281,6 +310,14 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
   // 服务端登记的房号：每次开始分享登记一次；信令重建复用同一 peerId + code + secret，
   // 这样已发出去的链接不会失效，服务端也认这是同一会话（同 secretHash 才允许接管）。
   const shareRoomRef = useRef<ScreenShareRoom | null>(null);
+  // 共享槽（ShareSlot）的本地镜像：房主通过 room 控制帧广播给全员。
+  const activeSharerIdRef = useRef<string | null>(null);
+  const localPeerIdRef = useRef<string | null>(null);
+  const roomHostIdRef = useRef<string | null>(null);
+  const isSharingRef = useRef(false);
+  const activeWatchedSharerRef = useRef<string | null>(null);
+  // 是否至少收到过一次房主广播的 ShareSlot 快照；用于区分「房间确实空闲」与「刚连接、快照还没到」。
+  const shareSlotKnownRef = useRef(false);
   // 最后一次房号登记失败的原因：重试预算耗尽时用它给出具体文案（限流/占用/网络），
   // 而不是一律说成「无法连接信令服务器」。
   const shareRoomFailureRef = useRef<ScreenShareRoomFailure | null>(null);
@@ -303,6 +340,20 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
   // 正在 answer 途中、还没进 activeCalls 的观众：提前占住名额，避免并发超员。
   const pendingViewerPeersRef = useRef<Set<string>>(new Set());
 
+  const publishProfiles = (next: Record<string, DisplayProfile>) => {
+    const isHost = localPeerIdRef.current !== null && localPeerIdRef.current === roomHostIdRef.current;
+    peerProfilesRef.current = next;
+    const visible = isHost ? withSelfProfile(next, localPeerIdRef.current, localProfileRef.current) : next;
+    setPeerProfiles(visible);
+    if (isHost) chat.sendControl(createPeerProfileListMessage(visible));
+  };
+  // 本机资料变化后重广播：房主直接广播新快照，观众发单帧由房主汇总后再回传。
+  useEffect(() => {
+    if (!localPeerId) return;
+    if (localPeerId === roomHostIdRef.current) publishProfiles(peerProfilesRef.current);
+    else chat.sendControl(createPeerProfileMessage(localProfile));
+  }, [chat.sendControl, localPeerId, localProfile]);
+
   // 同一个 viewer 可能在旧 call 的 ICE 宽限期内重连，新的 MediaConnection 会复用同一个
   // peerId。监控器必须绑定到具体的 PeerConnection，否则新连接会继承旧 PC 的定时器。
   const bandwidthMonitorsRef = useRef<Map<string, {
@@ -310,11 +361,9 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     pc: RTCPeerConnection;
   }>>(new Map());
 
-
   const [qualityLevel, setQualityLevel] = useState<'high' | 'medium' | 'low'>('high');
   // 观看者端：当前的画质状态
   const [remoteQuality, setRemoteQuality] = useState<'high' | 'medium' | 'low'>('high');
-
 
   const qualityLevelRef = useRef<'high' | 'medium' | 'low'>('high');
   const peerQualityLevelRef = useRef<Map<string, 'high' | 'medium' | 'low'>>(new Map());
@@ -324,7 +373,6 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
 
   // 多个 viewer 同时降档时只提示一次，避免逐条带 peer 后缀的 toast 刷屏。
   const qualityNoticeAtRef = useRef(0);
-
 
   const qualityLabels = useMemo(() => ({
     high: '原画',
@@ -337,8 +385,8 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     () => describeViewerCapacity(SCREEN_SHARE_LIMITS.MAX_VIEWERS),
     [],
   );
-  // 绿色 LIVE 只由「已登记 + 信令健康」驱动；isSharing 单独为真只代表还在采集与重连。
-  const isShareLive = isSharing && isPeerReady;
+  // 分享链接只由「房间活跃 + 信令健康」驱动；仅 isSharing 为真只代表还在采集与重连。
+  const isRoomActive = isSharing || (isPeerReady && Boolean(shareRoom));
 
   // share-full 送达失败计数：告知是 best-effort，静默失败必须能被看见。
   const shareFullTelemetry = useMemo(() => createShareFullTelemetry(), []);
@@ -442,9 +490,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     return true;
   }, [sendQualityToViewer, syncAggregateQualityLevel]);
 
-
   const qualityCaptureConstraints = SCREEN_SHARE_CAPTURE_PRESETS;
-
 
   const getCaptureTargetResolution = useCallback((level: 'high' | 'medium' | 'low') => {
     const dpr = window.devicePixelRatio || 1;
@@ -525,7 +571,6 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     });
   }, [browserProfile]);
 
-
   const applyBitrateConstraints = useCallback(async (
     peerConnection: RTCPeerConnection,
     level: 'high' | 'medium' | 'low',
@@ -593,7 +638,6 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     return applied;
   }, [qualityCaptureConstraints]);
 
-
   useEffect(() => {
     qualityLevelRef.current = qualityLevel;
   }, [qualityLevel]);
@@ -615,7 +659,6 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     return () => window.clearInterval(timer);
   }, [isSharing]);
 
-
   // 监听连接状态，一旦结束连接过程（无论是成功还是失败），就清除超时定时器
   useEffect(() => {
     if (!isConnecting && connectingTimeoutRef.current) {
@@ -624,218 +667,22 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     }
   }, [isConnecting]);
 
-
   const getUniqueViewerCount = useCallback(() => {
     return new Set(activeCallsRef.current.map((c) => c.peer)).size;
   }, []);
 
   const startBandwidthMonitoring = useCallback((call: MediaConnection) => {
-    const pc = call.peerConnection;
-    if (!pc) return;
-    const existing = bandwidthMonitorsRef.current.get(call.peer);
-    if (existing) {
-      if (existing.pc === pc) return;
-      // 旧连接还没 close 就来了新连接：先停掉旧监控，否则新 PC 永远拿不到监控。
-      clearInterval(existing.timer);
-      bandwidthMonitorsRef.current.delete(call.peer);
-    }
-
-    let lastBytesSent = 0;
-    let lastPacketsSent = 0;
-    let lastPacketsLost = 0;
-    let lastTimestamp = Date.now();
-    let consecutiveLowBandwidth = 0;
-    let consecutiveHighBandwidth = 0;
-    const monitorStartedAt = Date.now();
-    const BANDWIDTH_WARMUP_MS = SCREEN_SHARE_BANDWARMUP_MS;
-
-    const applyLevel = async (level: 'high' | 'medium' | 'low') => {
-      // 每个观众独立编码：上限 = min(画质/中继上限, 聚合上行预算 / 当前观众数)。
-      const cap = resolvePerViewerBitrateCap(
-        level,
-        peerRelayRef.current.get(call.peer) ?? false,
-        getUniqueViewerCount(),
-      );
-      // 只有 setParameters 真正成功才记录，否则限流失败后会被误判为「已应用」。
-      const applied = await applyBitrateConstraints(pc, level, cap);
-      if (applied) {
-        peerAppliedCapRef.current.set(call.peer, cap);
-      }
-    };
-
-    const monitor = async () => {
-      try {
-        const stats = await pc.getStats();
-        let currentBytesSent = 0;
-        let packetsLost = 0;
-        let packetsSent = 0;
-        const outboundCandidates: any[] = [];
-        const remoteInboundCandidates: any[] = [];
-
-        stats.forEach((report: any) => {
-          const mediaKind = report.kind || report.mediaType;
-          if (report.type === 'outbound-rtp' && mediaKind === 'video' && !report.isRemote) {
-            outboundCandidates.push(report);
-          }
-          if (report.type === 'remote-inbound-rtp' && mediaKind === 'video') {
-            remoteInboundCandidates.push(report);
-          }
-        });
-
-        let selectedPair: any = null;
-        stats.forEach((report: any) => {
-          if (selectedPair) return;
-          if (report.type === 'transport' && report.selectedCandidatePairId) {
-            selectedPair = stats.get(report.selectedCandidatePairId) || null;
-          }
-        });
-        if (!selectedPair) {
-          stats.forEach((report: any) => {
-            if (selectedPair) return;
-            if (
-              report.type === 'candidate-pair' &&
-              (report.selected === true || (report.nominated === true && report.state === 'succeeded'))
-            ) {
-              selectedPair = report;
-            }
-          });
-        }
-        if (selectedPair) {
-          const localCandidate = selectedPair.localCandidateId
-            ? stats.get(selectedPair.localCandidateId) as any
-            : null;
-          const remoteCandidate = selectedPair.remoteCandidateId
-            ? stats.get(selectedPair.remoteCandidateId) as any
-            : null;
-          const localType = localCandidate?.candidateType as string | undefined;
-          const remoteType = remoteCandidate?.candidateType as string | undefined;
-          // 两侧都取不到候选类型时不要猜成 P2P：那会把中继链路的 8M 上限放开到 100M。
-          if (localType || remoteType) {
-            peerRelayRef.current.set(
-              call.peer,
-              localType === 'relay' || remoteType === 'relay',
-            );
-          }
-        }
-
-        if (outboundCandidates.length > 0) {
-          const selectedOutbound = outboundCandidates.reduce((best, item) => {
-            const bestBytes = typeof best?.bytesSent === 'number' ? best.bytesSent : -1;
-            const itemBytes = typeof item?.bytesSent === 'number' ? item.bytesSent : -1;
-            return itemBytes > bestBytes ? item : best;
-          }, outboundCandidates[0] as any);
-
-          currentBytesSent = selectedOutbound?.bytesSent || 0;
-          packetsSent = selectedOutbound?.packetsSent || 0;
-
-          const linkedRemoteId = selectedOutbound?.remoteId;
-          if (linkedRemoteId && stats.has(linkedRemoteId)) {
-            const linkedRemote = stats.get(linkedRemoteId) as any;
-            if (linkedRemote && linkedRemote.type === 'remote-inbound-rtp') {
-              packetsLost = linkedRemote.packetsLost || 0;
-            }
-          }
-        }
-
-        if (packetsLost === 0 && remoteInboundCandidates.length > 0) {
-          packetsLost = remoteInboundCandidates.reduce((maxLost, item) => {
-            const lost = typeof item?.packetsLost === 'number' ? item.packetsLost : 0;
-            return Math.max(maxLost, lost);
-          }, 0);
-        }
-
-        const now = Date.now();
-        const timeDiff = (now - lastTimestamp) / 1000;
-        if (timeDiff <= 0) return;
-        const bytesDiff = currentBytesSent - lastBytesSent;
-        const currentBitrate = (bytesDiff * 8) / timeDiff;
-        const sentDiff = Math.max(0, packetsSent - lastPacketsSent);
-        const lostDiff = Math.max(0, packetsLost - lastPacketsLost);
-        const packetLossRate = (sentDiff + lostDiff) > 0 ? (lostDiff / (sentDiff + lostDiff)) : 0;
-
-        lastBytesSent = currentBytesSent;
-        lastPacketsSent = packetsSent;
-        lastPacketsLost = packetsLost;
-        lastTimestamp = now;
-
-
-
-        const currentQuality = peerQualityLevelRef.current.get(call.peer) || 'high';
-
-        // 路由可能在 ICE 重启后变化：从直连切到中继时补上成本上限，反之放开。
-        // 这一步必须在预热返回之前执行——否则中继的前 8 秒会按 P2P 的 100M 上限
-        // 发送，恰好是 TURN 流量最贵、也最容易把上行打满的起播阶段。
-        const relay = peerRelayRef.current.get(call.peer) ?? false;
-        // 观众人数变化后预算份额随之变化，2 秒内通过这里重新下发上限。
-        const expectedCap = resolvePerViewerBitrateCap(
-          currentQuality,
-          relay,
-          getUniqueViewerCount(),
-        );
-        if (peerAppliedCapRef.current.get(call.peer) !== expectedCap) {
-          await applyLevel(currentQuality);
-        }
-
-        // 连接初期带宽估计和丢包统计波动很大，先预热避免误降档导致“刚连上先糊”
-        if (now - monitorStartedAt < BANDWIDTH_WARMUP_MS) {
-          return;
-        }
-
-        // 清晰优先策略：
-        // 默认保持高清/原画，只有在“持续且明显卡顿”时才降档。
-        const shouldDowngrade = shouldDowngradeQuality(currentQuality, packetLossRate, currentBitrate);
-
-        if (shouldDowngrade) {
-          consecutiveLowBandwidth++;
-          consecutiveHighBandwidth = 0;
-
-          // 每 2 秒检测一次：
-          // high -> medium 需要连续 12 秒严重卡顿；
-          // medium -> low 需要连续 16 秒严重卡顿。
-          const lowThreshold = currentQuality === 'high' ? 6 : 8;
-          if (consecutiveLowBandwidth >= lowThreshold) {
-            if (currentQuality === 'high') {
-              setPeerQualityLevel(call.peer, 'medium');
-              await applyLevel('medium');
-              notifyQualityChange('部分观看者网络波动，已自动降低画质');
-            } else if (currentQuality === 'medium') {
-              setPeerQualityLevel(call.peer, 'low');
-              await applyLevel('low');
-              notifyQualityChange('部分观看者网络不稳定，已切换到流畅模式');
-            }
-            consecutiveLowBandwidth = 0;
-          }
-        } else if (shouldUpgradeQuality(packetLossRate)) { // 只有丢包率极低时才考虑升级
-          consecutiveHighBandwidth++;
-          consecutiveLowBandwidth = 0;
-
-          if (consecutiveHighBandwidth >= 5) {
-            if (currentQuality === 'low') {
-              setPeerQualityLevel(call.peer, 'medium');
-              await applyLevel('medium');
-              notifyQualityChange('观看网络好转，已自动恢复画质');
-            } else if (currentQuality === 'medium') {
-              setPeerQualityLevel(call.peer, 'high');
-              await applyLevel('high');
-              notifyQualityChange('观看网络良好，已切换回原画');
-            }
-            consecutiveHighBandwidth = 0;
-          }
-        } else {
-          consecutiveLowBandwidth = 0;
-          consecutiveHighBandwidth = 0;
-        }
-      } catch (err) {
-      logDebug('warn', 'Bandwidth monitoring error:', err);
-      }
-    };
-
-
-    void monitor();
-    const timer = setInterval(monitor, SCREEN_SHARE_BANDWIDTH_MONITOR_INTERVAL_MS);
-    bandwidthMonitorsRef.current.set(call.peer, { timer, pc });
+    startRoomBandwidthMonitoring(call, {
+      monitors: bandwidthMonitorsRef.current,
+      peerQualityLevels: peerQualityLevelRef.current,
+      peerRelay: peerRelayRef.current,
+      peerAppliedCaps: peerAppliedCapRef.current,
+      getUniqueViewerCount,
+      applyBitrateConstraints,
+      setPeerQualityLevel,
+      notifyQualityChange,
+    });
   }, [applyBitrateConstraints, getUniqueViewerCount, notifyQualityChange, setPeerQualityLevel]);
-
 
   const stopBandwidthMonitoring = useCallback((peerId?: string) => {
     if (peerId) {
@@ -893,7 +740,6 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       stopBandwidthMonitoring();
     }
   }, [syncViewerCount, stopBandwidthMonitoring, syncAggregateQualityLevel]);
-
 
   const initializePeerUnlocked = useCallback(async () => {
     const sessionToken = peerSessionTokenRef.current;
@@ -982,6 +828,15 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       sharerPeerOpenedAtRef.current = Date.now();
       linkPublishedRef.current = true;
       setPeerId(openedId);
+      setLocalPeerId(openedId);
+      localPeerIdRef.current = openedId;
+      roomHostIdRef.current = openedId;
+      if (isSharingRef.current) {
+        activeSharerIdRef.current = openedId;
+        setActiveSharerId(openedId);
+      }
+      chat.setLocalPeerId(openedId);
+      chat.setRole('sender');
       setIsPeerReady(true);
       setHasBeenReady(true);
       // 房号登记与信令握手都完成了才说「已开始」：采集成功那一刻观众还打不开链接。
@@ -1062,6 +917,43 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       });
     });
 
+    // 房间聊天：独立 kind:'room' 通道，与分享控制 'data' 通道分开投递，互不干扰。
+    peer.on('room', (conn) => {
+      logDebug('log', 'Room chat connection received from:', conn.peer);
+      chat.attachRoomConnection(conn);
+      voice.attachConnection(conn);
+      // 新成员一打开 room 通道就把当前 ShareSlot 快照发过去；晚加入者据此进入 watching/idle。
+      const sendShareSlotState = () => {
+        if (!conn.open) return;
+        try {
+          conn.send(createRoomShareState(activeSharerIdRef.current));
+        } catch {
+          // 控制帧是 best-effort：通道随后会由 close 处理器清理。
+        }
+      };
+      // 晚加入观众拿不到加入前的聊天：房主在这里补发一次内存历史快照。
+      const sendChatHistory = () => {
+        if (!conn.open) return;
+        const history = chat.getHistory();
+        if (history.length === 0) return;
+        try {
+          conn.send(createChatHistoryFrame(history));
+        } catch {
+          // 历史是 best-effort；发送失败不应影响共享槽/聊天通道本身。
+        }
+      };
+      if (conn.open) {
+        sendShareSlotState();
+        sendChatHistory();
+      }
+      conn.on('open', () => {
+        sendShareSlotState();
+        sendChatHistory();
+      });
+      // 观众连接打开后会主动发单帧身份，房主收到后广播完整映射；这里只负责清理离开成员。
+      conn.on('close', () => publishProfiles(removePeerProfile(peerProfilesRef.current, conn.peer)));
+    });
+
     peer.on('call', (call) => {
       const existingViewers = new Set(activeCallsRef.current.map(c => c.peer));
       const pendingViewers = pendingViewerPeersRef.current;
@@ -1138,9 +1030,35 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
 
       const stream = streamRef.current;
       if (!stream) {
-        // 已经停止共享：直接拒绝，别让观看者黑屏等满超时。
-        releaseSeat();
-        try { call.close(); } catch {}
+        // 房主还在房间、只是还没开始共享：先通过 data 通道明确告知，观看端据此进入等待态
+        // （保留 peer/聊天），而不是把 call close 当成断链重连。data 通道可能比媒体 call
+        // 晚开，所以最多等它 1.2s；先送达再延迟关 call，避免观看端先收到 close 而误判。
+        let settled = false;
+        const notifyNotStartedAndClose = () => {
+          if (settled) return;
+          settled = true;
+          if (viewerConn?.open) {
+            try { viewerConn.send({ type: 'share-not-started' }); } catch { /* best-effort */ }
+          }
+          releaseSeat();
+          window.setTimeout(() => { try { call.close(); } catch { /* ignore */ } }, 150);
+        };
+        if (viewerConn?.open) {
+          notifyNotStartedAndClose();
+        } else if (viewerConn) {
+          const onOpen = () => {
+            viewerConn.off('open', onOpen);
+            notifyNotStartedAndClose();
+          };
+          viewerConn.on('open', onOpen);
+          window.setTimeout(() => {
+            viewerConn.off('open', onOpen);
+            notifyNotStartedAndClose();
+          }, 1200);
+        } else {
+          releaseSeat();
+          try { call.close(); } catch { /* ignore */ }
+        }
         return;
       }
 
@@ -1279,7 +1197,6 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     }
   }, [initializePeerUnlocked]);
 
-
   // 分享者端：定期检查观看者心跳，移除断开的连接。
   // 判定本身在 viewerHeartbeatPolicy：传输健康时无视心跳缺失（后台标签页会把观看端的
   // 3 秒心跳节流到分钟级），只有传输也不健康时才按 30s 软超时 / 5min 硬超时收尾。
@@ -1336,6 +1253,13 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       } catch {
         // Ignore best-effort notify errors.
       }
+    });
+  }, []);
+
+  const broadcastShareStarted = useCallback(() => {
+    activeDataConnectionsRef.current.forEach((conn) => {
+      if (!conn.open) return;
+      try { conn.send({ type: 'share-started' }); } catch { /* ignore */ }
     });
   }, []);
 
@@ -1402,6 +1326,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       videoRef.current.srcObject = null;
     }
 
+    isSharingRef.current = false;
     setIsSharing(false);
     setIsPeerReady(false);
     setPeerId(null);
@@ -1636,18 +1561,20 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     if (isScreenShareRoomExpired(currentRoom)) setShareRoomExpired(true);
   }, []);
 
+  // 续期由 isRoomActive 集成路径保证：停止共享后 isPeerReady && shareRoom 仍为真，
+  // 所以续期定时器继续跑；该联动无独立单测，靠 roomShareLifecycle 的计划测试与集成验证覆盖。
   useEffect(() => {
-    if (!isSharing || !shareRoom) return;
+    if (!isRoomActive || !shareRoom) return;
     const timer = window.setInterval(
       () => void renewShareRoomNow(),
       CONNECTION_TIMINGS.SHARE_CODE_RENEWAL_INTERVAL_MS,
     );
     return () => window.clearInterval(timer);
-  }, [isSharing, shareRoom, renewShareRoomNow]);
+  }, [isRoomActive, shareRoom, renewShareRoomNow]);
 
   // 回到前台/网络恢复立刻续期：切后台期间定时器被节流，不能等下一个 30 分钟窗口。
   useEffect(() => {
-    if (!isSharing) return;
+    if (!isRoomActive) return;
     const handleWake = () => {
       if (document.visibilityState === 'hidden') return;
       void renewShareRoomNow();
@@ -1658,12 +1585,12 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       document.removeEventListener('visibilitychange', handleWake);
       window.removeEventListener('online', handleWake);
     };
-  }, [isSharing, renewShareRoomNow]);
+  }, [isRoomActive, renewShareRoomNow]);
 
   // 过期看门狗：续期一直失败时，界面也必须承认链接已经作废。
   // 一次性定时器直接对齐 expiresAt；续期成功会让 expiresAt 变远，effect 重排。
   useEffect(() => {
-    if (!isSharing || !shareRoom) return;
+    if (!isRoomActive || !shareRoom) return;
     const schedule = planShareRoomExpiryCheck({ expiresAt: shareRoom.expiresAt }, Date.now());
     if (!schedule) return;
     if (schedule.delayMs === 0) {
@@ -1675,15 +1602,31 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       setShareRoomExpired(currentRoom ? isScreenShareRoomExpired(currentRoom) : false);
     }, schedule.delayMs);
     return () => window.clearTimeout(timer);
-  }, [isSharing, shareRoom]);
+  }, [isRoomActive, shareRoom]);
 
+  const clearViewerWaitTerminal = useCallback(() => {
+    if (viewerWaitTerminalTimerRef.current) {
+      clearTimeout(viewerWaitTerminalTimerRef.current);
+      viewerWaitTerminalTimerRef.current = null;
+    }
+  }, []);
 
+  const markViewerSharePaused = useCallback((paused: boolean) => {
+    viewerSharePausedRef.current = paused;
+    setViewerSharePaused(paused);
+  }, []);
+
+  const markViewerWaitingForShare = useCallback((waiting: boolean) => {
+    viewerWaitingForShareRef.current = waiting;
+    setViewerWaitingForShare(waiting);
+  }, []);
 
   const stopViewing = useCallback((isManual = true) => {
     // 让所有在途的 connectToSharer 在下一个 await 之后失效，避免取消后还建出幽灵会话。
     viewerConnectAttemptRef.current += 1;
     // 标记是否为手动停止
     isManualStopRef.current = isManual;
+    clearViewerWaitTerminal();
 
     if (connectingTimeoutRef.current) {
       clearTimeout(connectingTimeoutRef.current);
@@ -1728,33 +1671,104 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     setIsViewing(false);
     setIsConnecting(false);
     setViewerConnectingStage('');
+    markViewerSharePaused(false);
+    markViewerWaitingForShare(false);
+    setViewerReconnecting(false);
 
-    // 只有手动停止时才清除目标ID，方便重连
+    // 只有手动停止时才清除目标ID，方便重连；「结束并离开」同时清空聊天记录。
     if (isManual) {
+      viewerHadStreamRef.current = false;
+      voice.reset();
+      chat.reset('viewer');
       clearPersistedViewerSession();
       setTargetSharerId(null);
       setError(null);
+      localPeerIdRef.current = null;
+      setLocalPeerId(null);
+      setPeerProfiles({});
+      peerProfilesRef.current = {};
+      roomHostIdRef.current = null;
+      activeWatchedSharerRef.current = null;
+      shareSlotKnownRef.current = false;
       reconnectAttemptsRef.current = 0;
       remoteShareEndedRef.current = false;
       remoteShareEndHandledRef.current = false;
       remoteShareFullRef.current = false;
     }
-  }, [clearPersistedViewerSession]);
+  }, [clearPersistedViewerSession, clearViewerWaitTerminal, chat.reset, markViewerSharePaused, markViewerWaitingForShare, voice.reset]);
 
-  const handleRemoteShareEnded = useCallback((reason = '共享已结束') => {
-    if (remoteShareEndHandledRef.current) return;
-    remoteShareEndHandledRef.current = true;
-    remoteShareEndedRef.current = true;
-    clearPersistedViewerSession();
-    stopViewing(false);
-    setError(reason);
-  }, [clearPersistedViewerSession, onNotification, stopViewing]);
-
+  /**
+   * 远端共享结束：显式枚举 reason，避免靠中文文案猜「只是停共享」还是「房主离开」。
+   * stopped = 停共享，房间/聊天保留，进入稳定的 viewerSharePaused 占位态；
+   * left = 房主离开页面/房间，才走 stopViewing 终态。
+   * explicit=true 表示收到了 share-ended 控制帧；false 表示只有媒体 call 被关（崩溃兜底）。
+   */
+  const handleRemoteShareEnded = useCallback(
+    (reason: RemoteShareEndReason, options: { explicit?: boolean } = {}) => {
+      if (options.explicit) clearViewerWaitTerminal();
+      // 本端正在共享时，媒体 call 的关闭只可能是旧观看连接/顶替切换，不能把本端降级成暂停态。
+      if (isSharingRef.current) return;
+      // 已经拿到房主的权威快照且槽位为空：这是正常「停止共享→空闲」，界面直接是 idle，
+      // 不能再落成暂停占位（两条通道到达顺序不固定，这里让 ShareSlot 优先）。
+      if (reason === 'stopped' && shareSlotKnownRef.current && activeSharerIdRef.current === null) return;
+      // 观看者主动「停止观看」后，后续远端停共享不应把他从占位态拽回等待态。
+      // 手动停止后不再接受远端事件；但「房主结束房间」必须能覆盖先到的媒体 call close。
+      if (isManualStopRef.current) return;
+      if (remoteShareEndHandledRef.current && reason === 'stopped') return;
+      remoteShareEndHandledRef.current = true;
+      remoteShareEndedRef.current = true;
+      const reasonLabel = REMOTE_SHARE_END_LABELS[reason];
+      // 真实调用 plan：停共享只暂停画面并保留聊天；left = 房主离开，按终态全断。
+      const plan = planRemoteShareEnded({ peerLeavingRoom: reason !== 'stopped' });
+      if (plan.destroyPeer) {
+        // 房主结束房间会把本端带离整个房间：必须连 target/roomHost/聊天一起清掉，
+        // 否则 UI 会残留「观看/可顶替」操作条，房间也已经不存在。
+        stopViewing(true);
+        if (plan.clearPersistedSession) clearPersistedViewerSession();
+        if (plan.closeRoomChat) chat.reset('viewer');
+        setError(reasonLabel);
+        return;
+      }
+      if (plan.pauseVideo) {
+        if (viewerStatsTimerRef.current) { clearInterval(viewerStatsTimerRef.current); viewerStatsTimerRef.current = null; }
+        if (videoRef.current) videoRef.current.srcObject = null;
+      }
+      streamRef.current = null;
+      setNeedsPlayClick(false);
+      setIsViewing(false);
+      setIsConnecting(false);
+      setViewerConnectingStage('');
+      setViewerReconnecting(false);
+      markViewerWaitingForShare(false);
+      markViewerSharePaused(true);
+      onNotification(`${reasonLabel}，房间和聊天仍保留，等待对方重新开始`, 'info');
+      // 只有「没有收到 share-ended 控制帧、只是媒体断了」才需要崩溃兜底；
+      // 明确的停共享是稳定的房间内状态，不能 8s/20s 后自动把用户赶走。
+      if (options.explicit) return;
+      clearViewerWaitTerminal();
+      viewerWaitTerminalTimerRef.current = setTimeout(() => {
+        viewerWaitTerminalTimerRef.current = null;
+        if (isSharingRef.current || !remoteShareEndedRef.current) return;
+        // 只结束「等待画面」这件事，不拆 peer/聊天。
+        streamRef.current = null;
+        markViewerSharePaused(false);
+        markViewerWaitingForShare(false);
+        setIsViewing(false);
+        setIsConnecting(false);
+        setViewerConnectingStage('');
+        setNeedsPlayClick(false);
+        setViewerReconnecting(false);
+        setError('共享方长时间未恢复，屏幕共享已结束');
+      }, SCREEN_SHARE_VIEWER_WAIT_TERMINAL_MS);
+    },
+    [onNotification, stopViewing, clearPersistedViewerSession, chat.reset, clearViewerWaitTerminal, markViewerSharePaused, markViewerWaitingForShare],
+  );
 
   const connectToSharer = useCallback(async (sharerId: string, isRetry = false) => {
     // attempt token：取消/新连接会让旧的 await 链作废。
     const attemptId = viewerConnectAttemptRef.current + 1;
     viewerConnectAttemptRef.current = attemptId;
+    if (!isRetry) viewerHadStreamRef.current = false;
 
     // 任何一次新建连都必须先撤销排队中的自动重连，否则旧定时器会把新连接拆掉。
     if (reconnectTimerRef.current) {
@@ -1766,13 +1780,22 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     if (!isRetry) {
       reconnectAttemptsRef.current = 0;
       isManualStopRef.current = false;
-      remoteShareEndedRef.current = false;
-      remoteShareEndHandledRef.current = false;
-      remoteShareFullRef.current = false;
       // 有限重试的预算只在「用户自己发起新连接」时重置：放在 isRetry 之外会让 3 秒
       // 自动重试每次清零计数，peer-unavailable 永远停在重试态，永不进终态。
       shareUnavailableAttemptsRef.current = 0;
     }
+    // 用户自己发起的新连接：清掉上一轮的终态标记，但不影响聊天历史（历史只在真离房时清）。
+    if (!isRetry) {
+      shareSlotKnownRef.current = false;
+      remoteShareEndedRef.current = false;
+      remoteShareEndHandledRef.current = false;
+      remoteShareFullRef.current = false;
+      remoteShareNotStartedRef.current = false;
+      markViewerSharePaused(false);
+      markViewerWaitingForShare(false);
+      setViewerReconnecting(false);
+    }
+    if (!isRetry) chat.reset('viewer');
     // 新的一次建连：上一次的限流/不在线结论不再适用（冷却结束后才允许点重试）。
     viewerRateLimitedRef.current = false;
     viewerSharerUnavailableRef.current = false;
@@ -1830,6 +1853,31 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
 
     peerRef.current = peer;
 
+    // 观看端在房间内被顶替/被要求观看时也会接收媒体 call：只要本端正在共享，
+    // 就用本地采集流应答；否则立即拒绝，避免空占一条永远不会出画面的连接。
+    peer.on('call', (call) => {
+      const outgoing = streamRef.current;
+      if (!outgoing || !isSharingRef.current) {
+        try { call.close(); } catch { /* ignore */ }
+        return;
+      }
+      if (call.peerConnection) preferVideoCodecs(call.peerConnection);
+      call.on('close', () => removeActiveCall(call));
+      call.on('error', () => removeActiveCall(call));
+      void call.answer(outgoing)
+        .then(() => {
+          if (!streamRef.current || !isSharingRef.current) {
+            try { call.close(); } catch { /* ignore */ }
+            return;
+          }
+          addActiveCall(call);
+          startBandwidthMonitoring(call);
+        })
+        .catch(() => {
+          try { call.close(); } catch { /* ignore */ }
+        });
+    });
+
     // 会话消息可能来自我们自己发起的数据连接，也可能来自分享端满员时反向连的那一条
     // （此时我们这条还没登记到分享端）。两条都走同一段处理，否则「人数已满」会被静默丢掉。
     const handleViewerSessionData = (data: any) => {
@@ -1838,9 +1886,99 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
         setRemoteQuality(data.value as 'high' | 'medium' | 'low');
         return;
       }
+      if (data && data.type === 'share-not-started') {
+        // 房主在房间但还没开始共享：记住这个明确结论，立即把「等首帧」收成房间内等待态。
+        // 不依赖随后 call close（未 answer 的 call 关闭在部分浏览器上可能不回报关闭事件）。
+        remoteShareNotStartedRef.current = true;
+        if (!isSharingRef.current && !streamRef.current && !remoteShareEndedRef.current) {
+          if (connectingTimeoutRef.current) {
+            clearTimeout(connectingTimeoutRef.current);
+            connectingTimeoutRef.current = null;
+          }
+          const media = mediaConnectionRef.current;
+          mediaConnectionRef.current = null;
+          activeWatchedSharerRef.current = null;
+          try { media?.close(); } catch { /* ignore */ }
+          stopFreezeWatch();
+          markViewerSharePaused(false);
+          markViewerWaitingForShare(true);
+          setIsViewing(false);
+          setIsConnecting(false);
+          setViewerConnectingStage('');
+          setViewerReconnecting(false);
+          setNeedsPlayClick(false);
+          setError(null);
+        }
+        return;
+      }
       if (data && data.type === 'share-ended') {
-        const reasonLabel = data.reason === 'window_closed' ? '共享方已离开页面，屏幕共享已结束' : '共享方已停止共享';
-        handleRemoteShareEnded(reasonLabel);
+        const reason = data.reason === 'window_closed' ? 'left' : 'stopped';
+        if (reason === 'left') {
+          // 媒体 call 可能先关闭并把 handled 置位；房主结束房间的显式帧必须仍然生效。
+          remoteShareEndHandledRef.current = false;
+          remoteShareEndedRef.current = false;
+          handleRemoteShareEnded('left', { explicit: true });
+        } else {
+          // 明确的停共享控制帧：清除崩溃兜底计时器，并允许重新确认占位态
+          //（媒体 call 的 close 可能先到，已经把 handled 置位）。
+          clearViewerWaitTerminal();
+          if (!isManualStopRef.current) remoteShareEndHandledRef.current = false;
+          handleRemoteShareEnded('stopped', { explicit: true });
+        }
+        return;
+      }
+      if (data && data.type === 'share-started') {
+        clearViewerWaitTerminal();
+        remoteShareEndHandledRef.current = false;
+        remoteShareEndedRef.current = false;
+        if (viewerSharePausedRef.current) {
+          // 观看端没有任何控制按钮：共享方重新开始时自动重建媒体连接，占位态显示 spinner。
+          markViewerSharePaused(false);
+          setViewerReconnecting(true);
+          setViewerConnectingStage('');
+          onNotification('共享方已重新开始共享，正在重新连接画面', 'info');
+          const resumeCall = peer.call(sharerId);
+          if (!resumeCall) {
+            setViewerReconnecting(false);
+            setError('共享已重新开始，但画面重连失败');
+            return;
+          }
+          mediaConnectionRef.current = resumeCall;
+          let resumeReceived = false;
+          resumeCall.on('stream', (remoteStream) => {
+            if (resumeReceived) return;
+            resumeReceived = true;
+            streamRef.current = remoteStream;
+            viewerHadStreamRef.current = true;
+            if (videoRef.current) {
+              videoRef.current.srcObject = remoteStream;
+              void videoRef.current.play().catch(() => setNeedsPlayClick(true));
+            }
+            setNeedsPlayClick(false);
+            setIsViewing(true);
+            setIsConnecting(false);
+            setViewerReconnecting(false);
+            setViewerConnectingStage('');
+            onNotification('画面已重新连接', 'success');
+          });
+          resumeCall.on('close', () => {
+            if (resumeReceived) return;
+            mediaConnectionRef.current = null;
+            setViewerReconnecting(false);
+            setError('共享已重新开始，但画面重连超时');
+          });
+          resumeCall.on('error', (err) => {
+            if (resumeReceived) return;
+            mediaConnectionRef.current = null;
+            setViewerReconnecting(false);
+            setError(getMediaConnectionErrorMessage(err));
+          });
+          return;
+        }
+        if (mediaConnectionRef.current && streamRef.current) {
+          setIsConnecting(false); setIsViewing(true); setNeedsPlayClick(false);
+          onNotification('共享方已重新开始共享', 'success');
+        }
         return;
       }
       if (data && data.type === 'share-full') {
@@ -1893,6 +2031,9 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       // 限流文案例外——它带着冷却倒计时，清掉就等于放用户立刻重试。
       setError((prev) => (prev === RATE_LIMITED_CONNECTION_MESSAGE ? prev : null));
       if (dataConnectionRef.current) return; // 已经建过会话，恢复事件只代表信令可用
+      localPeerIdRef.current = peer.id;
+      setLocalPeerId(peer.id);
+      if (!roomHostIdRef.current) roomHostIdRef.current = sharerId;
       logDebug('log', 'Viewer peer opened, calling:', sharerId);
       // 信令 open 不代表媒体连通：这里不重置重连预算，否则 ICE 反复失败时会永远重连。
       // 预算只在 connectionState === 'connected' 时清零（见 handleViewerConnectionState）。
@@ -1925,9 +2066,29 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
 
       dataConnectionRef.current = dataConn;
 
+      // 房间聊天：独立的 kind:'room' 通道（与上面分享控制 data 通道分开），观看端发起。
+      chat.setRole('viewer');
+      chat.setLocalPeerId(peer.id);
+      const roomConnection = peer.connectRoom(sharerId);
+      chat.attachRoomConnection(roomConnection);
+      voice.attachConnection(roomConnection);
+      // 把自己的昵称/头像发给房主（仅显示用，best-effort）。
+      const sendViewerProfile = () => {
+        if (!roomConnection.open) return;
+        try {
+          roomConnection.send(createPeerProfileMessage(localProfileRef.current));
+        } catch {
+          // 身份帧失败不影响聊天/语音。
+        }
+      };
+      if (roomConnection.open) sendViewerProfile();
+      roomConnection.on('open', sendViewerProfile);
 
       // 2. 建立媒体连接
       const call = peer.call(sharerId);
+      if (call) {
+        activeWatchedSharerRef.current = sharerId;
+      }
 
       if (!call) {
         setError('无法发起连接，请检查连接 ID');
@@ -1942,7 +2103,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
         if (isManualStopRef.current || remoteShareEndedRef.current || remoteShareFullRef.current) return;
         if (viewerConnectAttemptRef.current !== attemptId) return;
         stopFreezeWatch();
-        logDebug('warn', 'Unexpected disconnection, attempting reconnect...');
+        logDebug('warn', 'Unexpected disconnection, attempting reconnect…');
         stopViewing(false); // 不清除 targetId
 
         const plan = planViewerReconnect({
@@ -2100,7 +2261,6 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
         shareUnavailableAttemptsRef.current = 0;
         setError(null);
 
-
         const audioTracks = remoteStream.getAudioTracks();
         const videoTracks = remoteStream.getVideoTracks();
 
@@ -2133,11 +2293,13 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
           videoDetails: videoTracks.map(t => ({ label: t.label, enabled: t.enabled }))
         });
 
-
         streamRef.current = remoteStream;
+        viewerHadStreamRef.current = true;
 
         setIsViewing(true);
         setIsConnecting(false);
+        setViewerReconnecting(false);
+        markViewerSharePaused(false);
         setNeedsPlayClick(false);
         if (call.peerConnection) startFreezeWatch(call.peerConnection);
         onNotification('已连接到屏幕共享', 'success');
@@ -2154,12 +2316,18 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
         // cause 来自 peerRuntime：'transport' 表示 ICE/DTLS 自己失败或宽限到期，
         // 'peer' 表示远端/本端主动关闭。没有这个区分，首帧前的媒体建连失败会和
         // 「第 7 个观众被名额拒绝」长得一模一样，于是都被写成「人数已满」。
+        const hostWaiting =
+          !hasReceivedStream &&
+          dataChannelOpened &&
+          (remoteShareNotStartedRef.current ||
+            (shareSlotKnownRef.current && activeSharerIdRef.current === null));
         const outcome = planViewerCallEndOutcome({
           manualStop: isManualStopRef.current,
           shareEnded: remoteShareEndedRef.current,
           shareFull: remoteShareFullRef.current,
           receivedStream: hasReceivedStream,
           dataChannelOpened,
+          hostWaiting,
           rateLimited: viewerRateLimitedRef.current,
           sharerUnavailable: viewerSharerUnavailableRef.current,
           transportFailed: cause === 'transport',
@@ -2167,7 +2335,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
 
         switch (planViewerCallEndAction(outcome)) {
           case 'end-share':
-            handleRemoteShareEnded('共享方已结束共享');
+            handleRemoteShareEnded('stopped');
             return;
           case 'stop':
             // share-full 已由数据通道处理过（remoteShareFullRef 已置位），这里只收尾。
@@ -2176,6 +2344,25 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
           case 'stop-manual':
             stopViewing(true);
             onNotification('屏幕共享已结束', 'info');
+            return;
+          case 'wait-for-share':
+            // 房主还在房间、只是还没开始共享：保留 data/room/chat 连接，进入等待态，
+            // 不重连、不报错，等 share-state 广播 active 后再建媒体 call。
+            if (connectingTimeoutRef.current) {
+              clearTimeout(connectingTimeoutRef.current);
+              connectingTimeoutRef.current = null;
+            }
+            stopFreezeWatch();
+            mediaConnectionRef.current = null;
+            streamRef.current = null;
+            activeWatchedSharerRef.current = null;
+            markViewerSharePaused(false);
+            markViewerWaitingForShare(true);
+            setIsConnecting(false);
+            setViewerConnectingStage('');
+            setViewerReconnecting(false);
+            setNeedsPlayClick(false);
+            setError(null);
             return;
           case 'await-peer-error':
             // 分享者不在线/限流：peer 层会给出有限重试或终态，这里不能重复判断，
@@ -2231,22 +2418,46 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
           viewerSharerUnavailableRef.current = true;
         }
 
+        const hostWaiting =
+          !hasReceivedStream &&
+          !sharerUnavailable &&
+          dataChannelOpened &&
+          (remoteShareNotStartedRef.current ||
+            (shareSlotKnownRef.current && activeSharerIdRef.current === null));
         const outcome = planViewerCallEndOutcome({
           manualStop: isManualStopRef.current,
           shareEnded: remoteShareEndedRef.current,
           shareFull: remoteShareFullRef.current,
           receivedStream: hasReceivedStream,
           dataChannelOpened,
+          hostWaiting,
           rateLimited: viewerRateLimitedRef.current,
           sharerUnavailable,
         });
 
         switch (planViewerCallEndAction(outcome)) {
+          case 'wait-for-share':
+            if (connectingTimeoutRef.current) {
+              clearTimeout(connectingTimeoutRef.current);
+              connectingTimeoutRef.current = null;
+            }
+            stopFreezeWatch();
+            mediaConnectionRef.current = null;
+            streamRef.current = null;
+            activeWatchedSharerRef.current = null;
+            markViewerSharePaused(false);
+            markViewerWaitingForShare(true);
+            setIsConnecting(false);
+            setViewerConnectingStage('');
+            setViewerReconnecting(false);
+            setNeedsPlayClick(false);
+            setError(null);
+            return;
           case 'await-peer-error':
             // peer.on('error') 已经在同一次信令错误上跑过分类：这里只保证不落满员文案。
             return;
           case 'end-share':
-            handleRemoteShareEnded('共享方已结束共享');
+            handleRemoteShareEnded('stopped');
             return;
           case 'stop':
             stopViewing(false);
@@ -2281,7 +2492,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       console.error('Peer error:', err);
 
       if (remoteShareEndedRef.current) {
-        handleRemoteShareEnded('共享方已结束共享');
+        handleRemoteShareEnded('stopped');
         return;
       }
 
@@ -2298,6 +2509,16 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       });
 
       if (peerErrorPlan.kind === 'ignore') return;
+
+      if (
+        viewerHadStreamRef.current &&
+        (peerErrorPlan.kind === 'share-unavailable-retry' || peerErrorPlan.kind === 'share-unavailable')
+      ) {
+        // 已经收到过画面的观众：分享端崩溃/被强杀时信令会先报房号查不到。
+        // 这时不能把房间和聊天一起拆掉，转入「共享已停止」占位，交给兜底终态。
+        handleRemoteShareEnded('stopped');
+        return;
+      }
 
       if (peerErrorPlan.kind === 'share-unavailable-retry') {
         // 分享端重建 Peer 时会复用同一个房号：这几秒里房号查不到，但恢复后旧链接仍然有效。
@@ -2364,14 +2585,12 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       }
       setIsConnecting(false);
     });
-  }, [onNotification, stopViewing, handleRemoteShareEnded, persistViewerSession]);
-
+  }, [onNotification, stopViewing, handleRemoteShareEnded, persistViewerSession, markViewerWaitingForShare]);
 
   const cancelConnecting = useCallback(() => {
     stopViewing();
     onNotification('已取消连接', 'info');
   }, [stopViewing, onNotification]);
-
 
   const dismissViewerError = useCallback(() => {
     setError(null);
@@ -2385,7 +2604,6 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     }
   }, [targetSharerId, connectToSharer, viewerRetryCooldown.secondsLeft]);
 
-
   useEffect(() => {
     if (initialViewId && !hasInitialConnectedRef.current) {
       hasInitialConnectedRef.current = true;
@@ -2393,13 +2611,13 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     }
   }, [initialViewId, connectToSharer]);
 
-
   const shareLink = useMemo(() => {
-    if (!peerId) return null;
+    // 观看端自己的 peerId 不是房号：链接应指向正在看的分享者；房主则用自己的 peerId。
+    const sharerId = targetSharerId ?? peerId;
+    if (!sharerId) return null;
     const baseUrl = `${window.location.origin}${window.location.pathname}`;
-    return `${baseUrl}?view=${peerId}`;
-  }, [peerId]);
-
+    return `${baseUrl}?view=${sharerId}`;
+  }, [peerId, targetSharerId]);
 
   const copyShareLink = useCallback(async () => {
     if (!shareLink) return;
@@ -2407,23 +2625,20 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       await navigator.clipboard.writeText(shareLink);
       setCopied(true);
       onNotification('分享链接已复制', 'success');
-      setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopied(false), 1200);
     } catch (err) {
       onNotification('复制失败', 'error');
     }
   }, [shareLink, onNotification]);
-
 
   useEffect(() => {
     if ((isSharing || isViewing) && streamRef.current && videoRef.current) {
       const video = videoRef.current;
       const stream = streamRef.current;
 
-
       if (video.srcObject !== stream) {
         video.srcObject = stream;
       }
-
 
       if (isSharing && !isViewing) {
         video.muted = true;
@@ -2434,10 +2649,8 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     }
   }, [isSharing, isViewing]);
 
-
   const viewerVideoRef = useCallback((video: HTMLVideoElement | null) => {
     if (!video) return;
-
 
     videoRef.current = video;
     video.setAttribute('webkit-playsinline', 'true');
@@ -2449,10 +2662,9 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       return;
     }
 
-
     if (video.srcObject === stream) return;
 
-    logDebug('log', 'Callback ref: Attaching stream to video element...');
+    logDebug('log', 'Callback ref: Attaching stream to video element…');
     video.srcObject = stream;
     video.defaultMuted = true;
     video.muted = true;
@@ -2472,13 +2684,18 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       });
   }, [isViewing]);
 
-
-  useEffect(() => {
+  useEffect(() => { isManualStopRef.current = false; // StrictMode 挂载后会模拟卸载再重挂：cleanup 会置 true 使观看连接被误判手动停止、卡在「正在获取网络配置」；setup 复位，真实卸载不再跑 setup 保持 true
     return () => {
 
       // 卸载（切换 tab / 路由）不等于用户点了「停止共享」：先通知观看者，
       // 否则他们只能等重连退避超时才回到可重试态。
       broadcastShareEnded('window_closed');
+
+      // 切 tab / 卸载时也要归还房号登记，否则会一直占到 24h TTL，
+      // 平白消耗每 IP 的登记额度。
+      if (shareRoomRef.current) {
+        void revokeScreenShareRoomBeacon(shareRoomRef.current);
+      }
 
       bandwidthMonitorsRef.current.forEach((entry) => clearInterval(entry.timer));
       bandwidthMonitorsRef.current.clear();
@@ -2533,6 +2750,10 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
         clearTimeout(connectingTimeoutRef.current);
         connectingTimeoutRef.current = null;
       }
+      if (viewerWaitTerminalTimerRef.current) {
+        clearTimeout(viewerWaitTerminalTimerRef.current);
+        viewerWaitTerminalTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -2548,7 +2769,8 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
 
   useEffect(() => {
     const notifyShareEndOnPageExit = () => {
-      if (!isSharing) return;
+      // 停共享但房间还活着时离开页面 = closeRoom：必须 revoke，别把房号留到 24h TTL。
+      if (!isRoomActive) return;
       broadcastShareEnded('window_closed');
       // 页面卸载后没人等 Promise：立刻撤销房号，否则旧链接能一直活到 TTL（24h）。
       // 正常「停止共享」走 revokeScreenShareRoom，仍然会有返回值与收尾。
@@ -2565,7 +2787,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('beforeunload', notifyShareEndOnPageExit);
     };
-  }, [isSharing, broadcastShareEnded]);
+  }, [isRoomActive, broadcastShareEnded]);
 
   const getScreenShareAudioSuffix = useCallback((stream: MediaStream) => {
     return stream.getAudioTracks().length > 0 ? '（含音频）' : '';
@@ -2615,10 +2837,9 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     const nextAudioTrack = stream.getAudioTracks()[0];
 
     activeCallsRef.current.forEach((call) => {
-      const senders = call.peerConnection?.getSenders();
-      if (!senders) return;
-
-      const videoSender = senders.find((sender) => sender.track?.kind === 'video');
+      // 停共享时 replaceTrack(null) 已把 sender.track 清空，不能再按 track.kind 找；
+      // 复用房间重开必须从 transceiver 方向找回视频 sender，否则新画面挂不回去。
+      const videoSender = findLiveVideoSender(call.peerConnection ?? undefined);
       if (videoSender && nextVideoTrack) {
         videoSender.replaceTrack(nextVideoTrack);
       }
@@ -2633,7 +2854,318 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     });
   }, []);
 
+  const isRoomHost = useCallback(
+    () => roomHostIdRef.current !== null && localPeerIdRef.current === roomHostIdRef.current,
+    [],
+  );
+
+  const applyActiveSharer = useCallback((next: string | null) => {
+    activeSharerIdRef.current = next;
+    setActiveSharerId(next);
+  }, []);
+
+  const broadcastShareState = useCallback((next: string | null) => {
+    applyActiveSharer(next);
+    chat.sendControl(createRoomShareState(next));
+  }, [applyActiveSharer, chat.sendControl]);
+
+  const clearWatchingMedia = useCallback(() => {
+    if (mediaConnectionRef.current) {
+      try { mediaConnectionRef.current.close(); } catch { /* ignore */ }
+      mediaConnectionRef.current = null;
+    }
+    if (videoRef.current) videoRef.current.srcObject = null;
+    streamRef.current = null;
+    activeWatchedSharerRef.current = null;
+    viewerHadStreamRef.current = false;
+    setNeedsPlayClick(false);
+    setIsViewing(false);
+    setIsConnecting(false);
+    setViewerConnectingStage('');
+    markViewerSharePaused(false);
+    markViewerWaitingForShare(false);
+    setViewerReconnecting(false);
+  }, [markViewerSharePaused, markViewerWaitingForShare]);
+
+  /**
+   * 只停止本端共享：摘视频轨、停采集、关闭当前观看连接，保留 room peer / 星形 data 通道 /
+   * 聊天 / 语音。共享槽的广播由调用方决定（房主广播，普通成员发请求）。
+   */
+  const stopLocalShareSilently = useCallback((notifyViewers: boolean) => {
+    peerSessionTokenRef.current += 1;
+    peerInitFlightRef.current.reset();
+    pauseActiveCallVideo(activeCallsRef.current);
+    if (notifyViewers) broadcastShareEnded('stopped');
+    if (sharerReconnectTimerRef.current) { clearTimeout(sharerReconnectTimerRef.current); sharerReconnectTimerRef.current = null; }
+    sharerReconnectAttemptsRef.current = 0;
+    sharerPeerRebuildsRef.current = 0;
+    sharerSignalingBrokenRef.current = false;
+    sharerFailureHandledRef.current = false;
+    shareRoomFailureRef.current = null;
+    shareRoomRenewalFailuresRef.current = 0;
+    shareRoomTimeoutsRef.current = 0;
+    setShareRoomRenewalWarning(false);
+    setSharerFailure(null);
+    setShareRoomRetryAt(null);
+    releaseShareStream();
+    if (videoRef.current) videoRef.current.srcObject = null;
+    activeCallsRef.current.forEach((call) => { try { call.close(); } catch { /* ignore */ } });
+    activeCallsRef.current = [];
+    setViewerCount(0);
+    stopBandwidthMonitoring();
+    isSharingRef.current = false;
+    setIsSharing(false);
+  }, [broadcastShareEnded, releaseShareStream, stopBandwidthMonitoring]);
+
+  /**
+   * 观看当前 sharer：复用房间 peer，只新建一条媒体 call；聊天/语音连接完全不动。
+   * 顶替或切人时旧 media call 先关，状态先回到 waiting_stream，画面到达再进 isViewing。
+   */
+  const watchActiveSharer = useCallback((sharerId: string) => {
+    const peer = peerRef.current;
+    if (!peer || peer.destroyed) return;
+    if (localPeerIdRef.current === sharerId) return;
+    // 已在看/正在连同一个 sharer：保留现有媒体 call，避免 room 的 share-state 到达后
+    // 把刚建好的 call 关掉再重发。首帧前 mediaConnectionRef 可能还没赋值，但
+    // activeWatchedSharerRef 已在本端发起 call 时写入，所以只按它去重。
+    if (activeWatchedSharerRef.current === sharerId) return;
+    if (mediaConnectionRef.current) {
+      try { mediaConnectionRef.current.close(); } catch { /* ignore */ }
+      mediaConnectionRef.current = null;
+    }
+    if (videoRef.current) videoRef.current.srcObject = null;
+    streamRef.current = null;
+    viewerHadStreamRef.current = false;
+    activeWatchedSharerRef.current = sharerId;
+    setTargetSharerId(sharerId);
+    setError(null);
+    setIsViewing(false);
+    setIsConnecting(true);
+    setViewerConnectingStage('waiting_stream');
+    markViewerSharePaused(false);
+    markViewerWaitingForShare(false);
+    setViewerReconnecting(false);
+    setNeedsPlayClick(false);
+
+    const call = peer.call(sharerId);
+    if (!call) {
+      setIsConnecting(false);
+      markViewerSharePaused(true);
+      setError('当前共享者暂时无法连接，请稍后再试');
+      return;
+    }
+    mediaConnectionRef.current = call;
+    let received = false;
+    call.on('stream', (remoteStream) => {
+      if (received || isSharingRef.current) return;
+      received = true;
+      streamRef.current = remoteStream;
+      viewerHadStreamRef.current = true;
+      activeWatchedSharerRef.current = sharerId;
+      if (videoRef.current) {
+        videoRef.current.srcObject = remoteStream;
+        void videoRef.current.play().catch(() => setNeedsPlayClick(true));
+      }
+      setNeedsPlayClick(false);
+      setIsViewing(true);
+      setIsConnecting(false);
+      setViewerConnectingStage('');
+      markViewerSharePaused(false);
+      markViewerWaitingForShare(false);
+      setViewerReconnecting(false);
+      onNotification('已连接到屏幕共享', 'success');
+    });
+    call.on('close', () => {
+      if (received || isSharingRef.current) return;
+      mediaConnectionRef.current = null;
+      setIsConnecting(false);
+      markViewerSharePaused(true);
+      setViewerReconnecting(false);
+    });
+    call.on('error', (err) => {
+      if (received || isSharingRef.current) return;
+      mediaConnectionRef.current = null;
+      setIsConnecting(false);
+      markViewerSharePaused(true);
+      setViewerReconnecting(false);
+      setError(getMediaConnectionErrorMessage(err));
+    });
+  }, [markViewerSharePaused, markViewerWaitingForShare, onNotification]);
+
+  const handleRoomControl = useCallback((message: unknown, sourcePeerId: string) => {
+    if (isPeerProfileMessage(message)) {
+      const profile = sanitizePeerProfile(message);
+      if (profile) publishProfiles(mergePeerProfile(peerProfilesRef.current, sourcePeerId, profile));
+      return;
+    }
+    if (isPeerProfileListMessage(message)) {
+      const hostId = roomHostIdRef.current;
+      if (!isRoomHost() && hostId && sourcePeerId === hostId) {
+        peerProfilesRef.current = sanitizePeerProfileMap(message);
+        setPeerProfiles(peerProfilesRef.current);
+      }
+      return;
+    }
+    if (isChatHistoryFrame(message)) {
+      // 历史只信房主发来的快照；普通成员之间不能伪造别人的聊天记录。
+      const hostId = roomHostIdRef.current;
+      if (!isRoomHost() && hostId && sourcePeerId === hostId) {
+        chat.mergeHistory(readChatHistoryFrame(message));
+      }
+      return;
+    }
+    if (!isRoomShareControl(message)) return;
+    const hostId = roomHostIdRef.current;
+    if (message.type === 'room-closed') {
+      // 结束房间和「停止共享」必须分开：走房主离房终态，销毁房间通道并清掉聊天/语音。
+      if (!isRoomHost() && hostId && sourcePeerId === hostId) {
+        handleRemoteShareEnded('room-closed', { explicit: true });
+      }
+      return;
+    }
+    if (message.type === 'share-state') {
+      // 只有房主广播的槽位快照可信；普通成员之间的伪造状态一律忽略。
+      if (!isRoomHost() && hostId && sourcePeerId === hostId) {
+        shareSlotKnownRef.current = true;
+        applyActiveSharer(message.activeSharerId);
+      }
+      return;
+    }
+    if (message.type === 'share-leave') {
+      if (isRoomHost() && activeSharerIdRef.current === sourcePeerId) {
+        broadcastShareState(null);
+      }
+      return;
+    }
+    if (!isRoomHost()) return;
+    const plan = planRoomShareRequest({
+      action: message.action,
+      fromPeerId: sourcePeerId,
+      currentActiveSharerId: activeSharerIdRef.current,
+      localPeerId: localPeerIdRef.current,
+      localIsSharing: isSharingRef.current,
+    });
+    if (!plan.accepted) {
+      // 拒绝静默抢占：把当前权威槽位重新广播，让发起方退回 idle/watching。
+      chat.sendControl(createRoomShareState(activeSharerIdRef.current));
+      return;
+    }
+    if (plan.stopLocalShare) {
+      stopLocalShareSilently(true);
+      onNotification('共享已被其他成员接替，已转为观看', 'info');
+    }
+    broadcastShareState(plan.nextActiveSharerId);
+  }, [applyActiveSharer, broadcastShareState, chat.mergeHistory, chat.sendControl, handleRemoteShareEnded, isRoomHost, onNotification, stopLocalShareSilently]);
+
+  /**
+   * 在房间内开始共享：有活跃房间时复用 room peer，不重建聊天/语音；空闲 action=start，
+   * 他人占用时 action=takeover（由 UI 二次确认后传入）。采集完成后只广播共享槽。
+   */
+  const startInRoomShare = useCallback(async (action: RoomShareRequestAction) => {
+    const hostId = roomHostIdRef.current;
+    setError(null);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      setError('您的浏览器不支持屏幕共享，请使用桌面端浏览器:Chrome、Edge 或 Firefox');
+      return;
+    }
+    if (shareRoomRetryCooldown.secondsLeft !== null) return;
+    try {
+      const stream = await prepareCapturedStream(
+        await navigator.mediaDevices.getDisplayMedia(buildDisplayMediaConstraints())
+      );
+      // 从 watching 切换为 sharing：先作废旧观看会话的尝试令牌，再断开只用于观看的
+      // 媒体 call。否则 close 事件会被 reconnectViewerAfterLoss 当作掉线，销毁
+      // room peer，连带把聊天/语音一起拆掉。
+      viewerConnectAttemptRef.current += 1;
+      if (mediaConnectionRef.current) {
+        try { mediaConnectionRef.current.close(); } catch { /* ignore */ }
+        mediaConnectionRef.current = null;
+      }
+      if (videoRef.current) videoRef.current.srcObject = null;
+      activeWatchedSharerRef.current = null;
+      viewerHadStreamRef.current = false;
+      setTargetSharerId(null);
+      setIsViewing(false);
+      setIsConnecting(false);
+      setViewerConnectingStage('');
+      markViewerSharePaused(false);
+      markViewerWaitingForShare(false);
+      setViewerReconnecting(false);
+      setNeedsPlayClick(false);
+
+      releaseShareStream();
+      attachSharePreviewStream(stream, 'Share preview playback failed');
+      // 复用房间时旧观看连接可能还挂着：把新轨替换进去，新观众再走 peer.on('call')。
+      replaceActiveCallTracks(stream);
+      isSharingRef.current = true;
+      setIsSharing(true);
+      // 房间内的成员本来就已经连在信令服务器上；切到共享端时同步就绪态，
+      // 否则共享恢复 effect 会把「isSharing 但 isPeerReady=false」当成信令中断，
+      // 甚至超时后误报「无法连接信令服务器」。
+      setIsPeerReady(true);
+      setHasBeenReady(true);
+      setPeerId(localPeerIdRef.current);
+      setSharerFailure(null);
+      setError(null);
+      chat.setRole('sender');
+      if (localPeerIdRef.current === hostId) {
+        broadcastShareState(localPeerIdRef.current);
+      } else {
+        chat.sendControl(createRoomShareRequest(action));
+      }
+      onNotification(action === 'takeover' ? '已接替共享' : '已开始共享', 'success');
+    } catch (err) {
+      const failure = describeCaptureError(err);
+      logDebug('warn', 'in-room screen-share start failed', {
+        name: failure.name,
+        message: failure.message,
+        embeddedFrame: isEmbeddedFrame(),
+      });
+      setError(failure.description);
+    }
+  }, [attachSharePreviewStream, broadcastShareState, buildDisplayMediaConstraints, chat.setRole, chat.sendControl, markViewerSharePaused, markViewerWaitingForShare, onNotification, prepareCapturedStream, releaseShareStream, replaceActiveCallTracks, shareRoomRetryCooldown.secondsLeft]);
+
+  useEffect(() => {
+    // 共享槽是单一事实来源：active 为空 → 关闭观看画面回 idle；active 为别人 → 观看；
+    // active 为自己 → 保持本端采集。任何分支都不 reset 聊天/销毁 room peer。
+    const active = activeSharerId;
+    if (!active) {
+      if (isSharingRef.current) return;
+      // watch 刚起步、房主还没把 ShareSlot 快照送到时，active 仍是 null。
+      // 这不是「房间空闲」，不能把正在协商的观看媒体 call 关掉，否则首帧永远到不了。
+      if (!shareSlotKnownRef.current) return;
+      clearWatchingMedia();
+      if (roomHostIdRef.current && localPeerIdRef.current !== roomHostIdRef.current) {
+        setTargetSharerId(roomHostIdRef.current);
+        // 房主还在房间但槽位为空：观看端进入「等待对方开始共享」，而不是回落地页。
+        markViewerWaitingForShare(true);
+      }
+      return;
+    }
+    if (localPeerIdRef.current === active) return;
+    if (isSharingRef.current) {
+      stopLocalShareSilently(false);
+      onNotification('共享已被其他成员接替，已转为观看', 'info');
+    }
+    watchActiveSharer(active);
+  }, [activeSharerId, clearWatchingMedia, markViewerWaitingForShare, onNotification, stopLocalShareSilently, watchActiveSharer]);
+
+  useEffect(() => {
+    roomControlHandlerRef.current = handleRoomControl;
+  }, [handleRoomControl]);
+
   const startScreenShare = async () => {
+    if (roomHostIdRef.current && peerRef.current && !peerRef.current.destroyed) {
+      const active = activeSharerIdRef.current;
+      const action: RoomShareRequestAction =
+        active && active !== localPeerIdRef.current ? 'takeover' : 'start';
+      await startInRoomShare(action);
+      return;
+    }
+    await startFreshScreenShare();
+  };
+
+  const startFreshScreenShare = async () => {
     // 冷却期内发起登记只会再吃一次 429，还会把静默期往后推：按钮已禁用，这里再兜一层。
     if (shareRoomRetryCooldown.secondsLeft !== null) return;
     setError(null);
@@ -2652,6 +3184,17 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       // 调 stopScreenShare，把这次新分享一起停掉。
       releaseShareStream();
       attachSharePreviewStream(stream, 'Share preview playback failed');
+      const restartPlan = planRestartScreenShare({ hasPeer: Boolean(peerRef.current && !peerRef.current.destroyed), hasShareRoom: Boolean(shareRoomRef.current), peerReady: isPeerReady, roomExpired: shareRoomExpired });
+      if (restartPlan.reuseRoom) {
+        chat.setRole('sender');
+        replaceActiveCallTracks(stream);
+        broadcastShareStarted();
+        setSharerFailure(null); setError(null);
+        isSharingRef.current = true;
+        setIsSharing(true);
+        onNotification(`已重新开始共享${getScreenShareAudioSuffix(stream)}`, 'success');
+        return;
+      }
       peerSessionTokenRef.current += 1;
       // 新分享是全新会话：清掉上一次的终态标记与重试预算。
       sharerFailureHandledRef.current = false;
@@ -2673,6 +3216,8 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
         setShareRoom(null);
       }
       setSharerFailure(null);
+      chat.reset('sender');
+      isSharingRef.current = true;
       setIsSharing(true);
       // 「已开始」要等信令 ready 再发：这里只记下这次的音频后缀。
       shareStartNotice.queue(getScreenShareAudioSuffix(stream));
@@ -2723,12 +3268,32 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     }
   };
 
-  const stopScreenShare = () => {
-    // 让仍在 await 的 initializePeer 作废，避免停止后又有新 peer 注册。
-    // 闸门换新：否则「停止 → 立刻再开始」的新初始化会在旧闸门上拿到 false 被丢弃。
+  /**
+   * 普通成员离开房间：只断开本端，房号、聊天和语音对其他成员继续存在。
+   * 离开前若正在共享，先把共享槽交还房主；不 revoke、不广播 window_closed。
+   */
+  const leaveRoom = () => {
+    if (isSharingRef.current) {
+      chat.sendControl(createRoomShareRequest('stop'));
+      stopLocalShareSilently(false);
+    }
+    if (roomHostIdRef.current && localPeerIdRef.current !== roomHostIdRef.current) {
+      chat.sendControl(createRoomShareLeave());
+    }
+    stopViewing(true);
+  };
+
+  /**
+   * 房主「结束房间」：closeRoom 全断，和「停止共享」（保留房间/聊天）不是一回事。
+   * 销毁 peer、撤销房号、断开所有成员并清空本端聊天；页面卸载之外的房主结束房间走这里。
+   */
+  const endRoomAndLeave = () => {
+    if (!isRoomHost()) {
+      leaveRoom();
+      return;
+    }
     peerSessionTokenRef.current += 1;
     peerInitFlightRef.current.reset();
-    // 结束分享即撤销房号：旧链接（?view=<peerId>）之后不可再用，也不会被新会话复用。
     const room = shareRoomRef.current;
     shareRoomRef.current = null;
     setShareRoom(null);
@@ -2736,56 +3301,115 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       void revokeScreenShareRoom(room);
       forgetScreenShareSessionProof(room);
     }
+    // window_closed 在观看端等于房主离房（closeRoom），会触发全断而不是暂停等待。
+    // 房主结束房间：先走 room 控制通道（成员即使没建质量通道也一定在线），再走旧的数据通道兜底。
+    const roomClosedDelivered = chat.sendControl(createRoomClosed());
+    // room 控制通道能送达就不要再发旧的 data 帧：两条通道乱序时，后到的
+    // window_closed 会把「房主结束房间」覆盖成「共享方离开页面」。
+    if (!roomClosedDelivered) broadcastShareEnded('window_closed');
+    // DataChannel.send 只是入队，紧跟着 destroy peer 会丢掉这两帧，成员就只看到媒体断开、
+    // 误判成「暂停」而不是「房主结束房间」。先给控制帧 300ms 排空，再拆房。
+    const finishEndRoom = () => {
+      if (sharerReconnectTimerRef.current) { clearTimeout(sharerReconnectTimerRef.current); sharerReconnectTimerRef.current = null; }
+      sharerReconnectAttemptsRef.current = 0;
+      sharerPeerRebuildsRef.current = 0;
+      sharerPeerOpenedAtRef.current = null;
+      sharerSignalingBrokenRef.current = false;
+      sharerFailureHandledRef.current = false;
+      shareRoomFailureRef.current = null;
+      shareRoomRenewalFailuresRef.current = 0;
+      shareRoomTimeoutsRef.current = 0;
+      setShareRoomRenewalWarning(false);
+      setShareRoomExpired(false);
+      setShareRoomRetryAt(null);
+      setSharerFailure(null);
+      releaseShareStream();
+      if (videoRef.current) videoRef.current.srcObject = null;
+      activeDataConnectionsRef.current.forEach((conn) => { try { conn.close(); } catch {} });
+      activeDataConnectionsRef.current = [];
+      viewerHeartbeatsRef.current = {};
+      activeCallsRef.current.forEach((call) => { try { call.close(); } catch {} });
+      activeCallsRef.current = [];
+      setViewerCount(0);
+      peerQualityLevelRef.current.clear();
+      setQualityLevel('high');
+      qualityLevelRef.current = 'high';
+      stopBandwidthMonitoring();
+      if (peerRef.current) { peerRef.current.destroy(); peerRef.current = null; }
+      chat.reset('sender');
+      isSharingRef.current = false;
+      activeSharerIdRef.current = null;
+      setActiveSharerId(null);
+      activeWatchedSharerRef.current = null;
+      localPeerIdRef.current = null;
+      setLocalPeerId(null);
+      setPeerProfiles({});
+      peerProfilesRef.current = {};
+      roomHostIdRef.current = null;
+      setIsSharing(false);
+      setIsViewing(false);
+      setIsConnecting(false);
+      setTargetSharerId(null);
+      markViewerSharePaused(false);
+      markViewerWaitingForShare(false);
+      setViewerReconnecting(false);
+      setIsPeerReady(false);
+      setPeerId(null);
+      setCopied(false);
+      setError(null);
+      setHasBeenReady(false);
+      voice.reset();
+      onNotification('已结束共享并离开房间', 'info');
+    };
+    window.setTimeout(finishEndRoom, 300);
+  };
+
+  const stopScreenShare = () => {
+    if (roomHostIdRef.current) {
+      stopLocalShareSilently(true);
+      if (isRoomHost()) {
+        broadcastShareState(null);
+      } else {
+        chat.sendControl(createRoomShareRequest('stop'));
+      }
+      onNotification('屏幕共享已停止，房间与聊天仍保留', 'info');
+      return;
+    }
+    stopFreshScreenShare();
+  };
+
+  const stopFreshScreenShare = () => {
+    peerSessionTokenRef.current += 1;
+    peerInitFlightRef.current.reset();
+    const stopPlan = planStopScreenShare({ hasPeer: Boolean(peerRef.current && !peerRef.current.destroyed), hasShareRoom: Boolean(shareRoomRef.current) });
+    pauseActiveCallVideo(activeCallsRef.current);
     broadcastShareEnded('stopped');
-    if (sharerReconnectTimerRef.current) {
-      clearTimeout(sharerReconnectTimerRef.current);
-      sharerReconnectTimerRef.current = null;
+    if (sharerReconnectTimerRef.current) { clearTimeout(sharerReconnectTimerRef.current); sharerReconnectTimerRef.current = null; }
+    sharerReconnectAttemptsRef.current = 0; sharerPeerRebuildsRef.current = 0;
+    sharerSignalingBrokenRef.current = false; sharerFailureHandledRef.current = false;
+    shareRoomFailureRef.current = null; shareRoomRenewalFailuresRef.current = 0;
+    shareRoomTimeoutsRef.current = 0; setShareRoomRenewalWarning(false);
+    setSharerFailure(null); setShareRoomRetryAt(null);
+    releaseShareStream();
+    if (videoRef.current) videoRef.current.srcObject = null;
+    if (!stopPlan.keepShareRoom) { shareRoomRef.current = null; setShareRoom(null); }
+    if (!stopPlan.keepRoomChannels) {
+      activeDataConnectionsRef.current.forEach((conn) => conn.close());
+      activeDataConnectionsRef.current = [];
+      viewerHeartbeatsRef.current = {};
     }
-    sharerReconnectAttemptsRef.current = 0;
-    sharerPeerRebuildsRef.current = 0;
-    sharerSignalingBrokenRef.current = false;
-    sharerFailureHandledRef.current = false;
-    linkPublishedRef.current = false;
-    shareRoomFailureRef.current = null;
-    shareRoomRenewalFailuresRef.current = 0;
-    shareRoomTimeoutsRef.current = 0;
-    setShareRoomRenewalWarning(false);
-    setShareRoomExpired(false);
-    setSharerFailure(null);
-    // 停止共享就结束这一轮限流上下文：冷却不该跨「用户主动停止」继续生效。
-    setShareRoomRetryAt(null);
-
-    if (streamRef.current) {
-      // 同 failSharerSession：停轨统一走 helper，别在这里留一份裸 stop()。
-      releaseCapturedStream(streamRef.current);
-      streamRef.current = null;
+    if (!stopPlan.keepMediaCalls) {
+      activeCallsRef.current.forEach((call) => call.close());
+      activeCallsRef.current = [];
+      setViewerCount(0);
+      stopBandwidthMonitoring();
     }
-
-    activeDataConnectionsRef.current.forEach((conn) => conn.close());
-    activeDataConnectionsRef.current = [];
-    viewerHeartbeatsRef.current = {};
-
-    activeCallsRef.current.forEach((call) => call.close());
-    activeCallsRef.current = [];
-    setViewerCount(0);
-    peerQualityLevelRef.current.clear();
-    setQualityLevel('high');
-    qualityLevelRef.current = 'high';
-    stopBandwidthMonitoring();
-
-    if (peerRef.current) {
-      peerRef.current.destroy();
-      peerRef.current = null;
-    }
-
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-
+    if (!stopPlan.keepPeer && peerRef.current) { peerRef.current.destroy(); peerRef.current = null; }
+    if (stopPlan.chatSession === 'reset') chat.reset('sender');
+    isSharingRef.current = false;
     setIsSharing(false);
-    setPeerId(null);
-    setIsPeerReady(false);
-    onNotification('屏幕共享已停止', 'info');
+    if (!stopPlan.keepPeer) { setPeerId(null); setIsPeerReady(false); }
+    onNotification('屏幕共享已停止，房间与聊天仍保留', 'info');
   };
 
   useEffect(() => {
@@ -2794,6 +3418,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
 
   return (
     <ScreenShareUI
+      interactionPanelMode={interactionPanelMode}
       isSharing={isSharing}
       isViewing={isViewing}
       isConnecting={isConnecting}
@@ -2824,13 +3449,25 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
         }
       }}
       stopViewing={() => stopViewing(true)}
+      roomRetained={Boolean(shareRoom)}
+      sharePaused={false}
+      onResumeShare={startScreenShare}
+      shareSlotActiveId={activeSharerId}
+      localPeerId={localPeerId}
+      localProfile={localProfile}
+      peerProfiles={peerProfiles}
+      onTakeoverShare={() => { void startInRoomShare('takeover'); }}
+      viewerSharePaused={viewerSharePaused}
+      viewerReconnecting={viewerReconnecting}
+      viewerWaitingForShare={viewerWaitingForShare}
+      chat={chat.ui}
       qualityLabels={qualityLabels}
       remoteQuality={remoteQuality}
       shareLink={shareLink}
       copyShareLink={copyShareLink}
       copied={copied}
       isPeerReady={isPeerReady}
-      isShareLive={isShareLive}
+      isShareLive={isRoomActive || Boolean(targetSharerId)}
       shareRoomRenewalWarning={shareRoomRenewalWarning}
       shareRoomExpired={shareRoomExpired}
       hasBeenReady={hasBeenReady}
@@ -2849,8 +3486,11 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
       changeScreenSource={changeScreenSource}
       startScreenShare={startScreenShare}
       stopScreenShare={stopScreenShare}
+      voice={voice}
+      isRoomHost={isRoomHost()}
+      onEndRoom={endRoomAndLeave}
+      onLeaveRoom={leaveRoom}
     />
   );
 };
-
 

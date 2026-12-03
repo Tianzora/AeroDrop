@@ -3,9 +3,10 @@ import { flushSync } from 'react-dom';
 import { Sender } from './components/Sender';
 import { Receiver } from './components/Receiver';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { Send, Inbox, Monitor, Package, ShieldAlert, X } from 'lucide-react';
+import { Send, Inbox, Monitor, Package, ShieldAlert, X, ChevronDown } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { ScreenShare } from './components/ScreenShare';
+import { ProfileMenu } from './components/profile/ProfileMenu';
 import { AppNotification } from './types';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { getInitialDeviceName } from './services/deviceName';
@@ -99,8 +100,39 @@ const animatePanel = (panel: HTMLElement, from: number, to: number, duration: nu
   return animation;
 };
 
-const App: React.FC = () => {
-  const [initialRoute] = useState<InitialRouteState>(() => getInitialRouteState());
+export interface AppDemoOptions {
+  /** 演示专用：覆盖首屏模式，不影响生产入口。 */
+  initialMode?: Mode;
+  initialCode?: string;
+  initialViewId?: string;
+  deviceName?: string;
+  /** 演示舞台里只保留一个 Toaster，避免两个 App 叠出双层 toast。 */
+  suppressToaster?: boolean;
+  suppressPwa?: boolean;
+  /** 演示页不注册/轮询后台服务，避免双实例重复请求。 */
+  disableBackgroundServices?: boolean;
+  demoDevice?: 'a' | 'b';
+  /** 演示双设备以 1024px 逻辑宽度运行，互动面板按窄屏内联布局，避免 fixed 浮层横跨双设备。 */
+  interactionPanelMode?: 'floating' | 'inline';
+  /**
+   * 演示舞台单端全屏时，把 App 的逻辑视口高度固定为舞台可用高度。
+   * 生产入口不传此值，仍按真实浏览器视口高度渲染。
+   */
+  viewportHeight?: number;
+}
+
+const App: React.FC<{ demo?: AppDemoOptions }> = ({ demo }) => {
+  const demoMode = Boolean(demo);
+  const [initialRoute] = useState<InitialRouteState>(() => {
+    const base = getInitialRouteState();
+    if (!demo) return base;
+    return {
+      mode: demo.initialMode ?? 'send',
+      code: demo.initialCode ?? '',
+      viewId: demo.initialViewId ?? '',
+      hadDeepLink: false,
+    };
+  });
   const [mode, setMode] = useState<Mode>(initialRoute.mode);
   // Toast 由 sonner 渲染；这里只保留去重窗口内的记录，用同一个 notificationPolicy 判重。
   const recentNotificationsRef = useRef<AppNotification[]>([]);
@@ -108,7 +140,7 @@ const App: React.FC = () => {
   const [isRiskBannerExpanded, setIsRiskBannerExpanded] = useState(false);
   const [swUpdateReady, setSwUpdateReady] = useState(false);
   const [isApplyingSwUpdate, setIsApplyingSwUpdate] = useState(false);
-  const [deviceName] = useState<string>(() => getInitialDeviceName());
+  const [deviceName] = useState<string>(() => demo?.deviceName ?? getInitialDeviceName());
   const swUpdateReloadTimerRef = useRef<number | null>(null);
   const initialCode = initialRoute.code;
   const initialViewId = initialRoute.viewId;
@@ -298,6 +330,7 @@ const App: React.FC = () => {
   };
 
   useEffect(() => {
+    if (demoMode) return;
     if (!('serviceWorker' in navigator)) return;
     let cancelled = false;
     let registrationRef: ServiceWorkerRegistration | null = null;
@@ -397,6 +430,7 @@ const App: React.FC = () => {
   };
 
   useEffect(() => {
+    if (demoMode) return;
     const checkNetwork = async () => {
       try {
         const url = new URL('/api/network-check', window.location.origin);
@@ -427,6 +461,7 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (demoMode) return;
     let isUnmounted = false;
     let timer: number | null = null;
 
@@ -501,10 +536,18 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-slate-50 dark:bg-night-950 flex flex-col transition-colors motion-base relative overflow-hidden">
+    <div
+      className="min-h-dvh bg-slate-50 flex flex-col transition-colors motion-base relative overflow-hidden"
+      data-demo-app={demo?.demoDevice}
+      style={
+        demo?.viewportHeight
+          ? { minHeight: demo.viewportHeight, height: demo.viewportHeight }
+          : undefined
+      }
+    >
       {swUpdateReady && (
         <div className="fixed top-[calc(env(safe-area-inset-top)+1rem)] left-4 right-4 md:left-auto md:right-4 z-50 pointer-events-auto">
-          <div className="flex items-center justify-between gap-3 rounded-control border border-brand-100 bg-brand-50/95 px-4 py-3 text-brand-900 shadow-lg backdrop-blur dark:border-brand-500/30 dark:bg-night-900/95 dark:text-brand-200">
+          <div className="flex items-center justify-between gap-3 rounded-control border border-brand-100 bg-brand-50/95 px-4 py-3 text-brand-900 shadow-lg">
             <p className="text-sm font-medium">发现新版本</p>
             <button
               onClick={applySwUpdate}
@@ -518,19 +561,19 @@ const App: React.FC = () => {
       )}
 
       {/* sonner：官方 toast 组件，自带图标、堆叠、滑动手势与深浅色主题；固定底部避免遮挡顶部导航 */}
-      <Toaster {...TOASTER_PROPS} />
+      {!demo?.suppressToaster && <Toaster {...TOASTER_PROPS} />}
 
             {/* 顶部留出 env(safe-area-inset-top)：PWA/刘海屏下让 header 自己的底色铺到状态栏后面（沉浸），
           而不是让状态栏区域露出页面底色。 */}
-      <header className="bg-white dark:bg-night-900 border-b border-slate-200 dark:border-night-750 sticky top-0 z-20 pt-[env(safe-area-inset-top)] transition-colors motion-base">
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-20 pt-[env(safe-area-inset-top)] transition-colors motion-base">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-between">
           <div className="flex items-center gap-3 cursor-pointer" onClick={() => changeMode('send')}>
-            <div className="bg-brand-600 p-1.5 md:p-2 rounded-[26.5%] text-white shadow-sm">
+            <div className="bg-brand-600 p-1.5 md:p-2 rounded-xl text-white shadow-sm">
               <Package size={20} className="md:w-6 md:h-6" />
             </div>
             <div className="flex items-baseline gap-2">
-              <h1 className="text-xl font-bold text-slate-900 dark:text-night-100 tracking-tighter">AeroDrop</h1>
-              <span className="text-xs font-bold tracking-tight text-brand-600 dark:text-brand-400 pb-0.5">
+              <h1 className="text-xl font-bold text-slate-900 tracking-tight">AeroDrop</h1>
+              <span className="text-xs font-semibold tracking-tight text-brand-600 pb-0.5">
                 @Tian
               </span>
             </div>
@@ -540,59 +583,71 @@ const App: React.FC = () => {
             {showRiskBanner && (
               <>
                 {/* Desktop Badge */}
-                <div className="hidden sm:flex items-center gap-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-full px-3 py-1.5 animate-slide-up">
-                  <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  <span className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                <div className="hidden md:flex items-center gap-2 rounded-full border border-amber-200/70 bg-amber-50/70 py-1 pl-3 pr-1 animate-slide-up">
+                  <ShieldAlert className="w-4 h-4 text-amber-600" />
+                  <span className="text-xs font-medium text-amber-700">
                     检测到代理网络，点对点传输和屏幕共享可能失效，建议关闭代理
                   </span>
                   <button
                     onClick={dismissRiskBanner}
-                    className="relative ml-1 p-2 rounded-full after:absolute after:-inset-2 after:content-[''] hover:bg-amber-100 dark:hover:bg-amber-800/50 text-amber-500 dark:text-amber-400 transition-colors"
+                    className="relative ml-1 p-2 rounded-full after:absolute after:-inset-2 after:content-[''] hover:bg-amber-100 text-amber-700 transition-colors"
                     aria-label="关闭警告"
                   >
                     <X size={16} />
                   </button>
                 </div>
 
-                {/* Mobile Icon Button */}
+                {/* Mobile Compact Pill：保留可读的「网络受限」文字，而不是只有一个告警图标 */}
                 <button
-                  className={`sm:hidden inline-flex min-w-11 min-h-11 items-center justify-center rounded-full transition-colors relative ${
+                  id="network-risk-toggle"
+                  className={`md:hidden inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition-colors ${
                     isRiskBannerExpanded
-                      ? 'bg-amber-100 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                      : 'text-amber-500 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/30'
+                      ? 'border-amber-300 bg-amber-100 text-amber-700'
+                      : 'border-amber-200/80 bg-amber-50/80 text-amber-700 hover:bg-amber-100'
                   }`}
                   onClick={() => setIsRiskBannerExpanded(!isRiskBannerExpanded)}
-                  aria-label="查看网络警告"
+                  aria-expanded={isRiskBannerExpanded}
+                  aria-controls="network-risk-banner"
+                  aria-label={isRiskBannerExpanded ? '收起网络警告' : '查看网络警告'}
                 >
-                  <ShieldAlert className="w-5 h-5" />
-                  {!isRiskBannerExpanded && (
-                    <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-white dark:ring-night-900"></span>
-                  )}
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  受限
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform motion-fast ${
+                      isRiskBannerExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
               </>
             )}
+            <ProfileMenu />
           </div>
         </div>
       </header>
 
-      {/* Mobile only banner - Expandable */}
+      {/* Mobile only banner - Expandable。文案与桌面端保持一致，避免同一风险两种说法。 */}
       {showRiskBanner && isRiskBannerExpanded && (
-        <div className="sm:hidden bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200 dark:border-amber-500/30 px-4 py-3 flex items-start gap-3 animate-slide-down relative z-10 shadow-sm">
-          <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+        <div
+          id="network-risk-banner"
+          role="status"
+          aria-live="polite"
+          className="md:hidden bg-amber-50 border-b border-amber-200 px-4 py-3 flex items-start gap-3 animate-slide-down relative z-10 shadow-sm"
+        >
+          <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
           <div className="flex-1">
-             <p className="text-xs font-medium text-amber-800 dark:text-amber-200 mb-1">
-                网络环境受限
-             </p>
-              <p className="text-xs text-amber-700/80 dark:text-amber-300/80 leading-relaxed">
-                 检测到当前网络可能限制 P2P 打洞，将优先尝试更稳的连接方式
-              </p>
-           </div>
+            <p className="text-xs font-semibold text-amber-800 mb-1">
+              网络环境受限
+            </p>
+            <p className="text-xs leading-relaxed text-amber-700/90">
+              检测到代理网络，点对点传输和屏幕共享可能失效，建议关闭代理
+            </p>
+          </div>
           <button
             onClick={() => {
               dismissRiskBanner();
             }}
-            className="inline-flex min-w-11 min-h-11 items-center justify-center -mr-2 -my-2 rounded-full hover:bg-amber-100 dark:hover:bg-amber-800/50 text-amber-500 dark:text-amber-400"
-            aria-label="关闭警告"
+            className="inline-flex min-w-11 min-h-11 items-center justify-center -mr-2 -my-2 rounded-full hover:bg-amber-100 text-amber-700"
+            aria-label="关闭网络警告"
           >
             <X size={16} />
           </button>
@@ -611,22 +666,22 @@ const App: React.FC = () => {
       >
 
         <div className="w-full max-w-xl mb-8 relative z-10">
-            <div className="bg-white dark:bg-night-900 p-1.5 rounded-full grid grid-cols-3 relative shadow-card border border-slate-50 dark:border-night-750">
+            <div className="bg-white p-1.5 rounded-full grid grid-cols-3 relative shadow-card border border-slate-50">
               <div
-                  className="absolute top-1.5 left-1.5 bottom-1.5 w-[calc((100%-0.75rem)/3)] bg-brand-600 dark:bg-brand-500 rounded-full shadow-[inset_2px_2px_6px_rgba(0,0,0,0.2)]"
+                  className="motion-move absolute top-1.5 left-1.5 bottom-1.5 w-[calc((100%-0.75rem)/3)] rounded-full bg-brand-600 shadow-sm ring-1 ring-brand-700/10"
                   style={{
                     transform: `translateX(${activeMode === 'send' ? '0%' : activeMode === 'receive' ? '100%' : '200%'})`,
-                    transition: 'transform var(--dur-base) var(--ease-move)'
                   }}
               ></div>
 
               <button
                 onClick={() => changeMode('send')}
                 aria-pressed={activeMode === 'send'}
-                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-bold transition-[color] motion-fast whitespace-nowrap ${
+                data-demo-mode="send"
+                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
                   activeMode === 'send'
                     ? 'text-white'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-night-400 dark:hover:text-night-100'
+                    : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <Send size={18} className={`transition-transform motion-base ${activeMode === 'send' ? 'scale-110' : ''}`} />
@@ -635,10 +690,11 @@ const App: React.FC = () => {
               <button
                 onClick={() => changeMode('receive')}
                 aria-pressed={activeMode === 'receive'}
-                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-bold transition-[color] motion-fast whitespace-nowrap ${
+                data-demo-mode="receive"
+                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
                   activeMode === 'receive'
                     ? 'text-white'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-night-400 dark:hover:text-night-100'
+                    : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <Inbox size={18} className={`transition-transform motion-base ${activeMode === 'receive' ? 'scale-110' : ''}`} />
@@ -647,10 +703,11 @@ const App: React.FC = () => {
               <button
                 onClick={() => changeMode('screen')}
                 aria-pressed={activeMode === 'screen'}
-                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-bold transition-[color] motion-fast whitespace-nowrap ${
+                data-demo-mode="screen"
+                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
                   activeMode === 'screen'
                     ? 'text-white'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-night-400 dark:hover:text-night-100'
+                    : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <Monitor size={18} className={`transition-transform motion-base ${activeMode === 'screen' ? 'scale-110' : ''}`} />
@@ -683,6 +740,7 @@ const App: React.FC = () => {
                     initialViewId={initialViewId}
                     onNotification={addNotification}
                     onBusyChange={setScreenBusy}
+                    interactionPanelMode={demo?.interactionPanelMode}
                   />
                 )}
               </div>
@@ -691,12 +749,12 @@ const App: React.FC = () => {
         </div>
         
         <div className="mt-8 text-center max-w-md mx-auto space-y-2 pb-4 md:pb-0">
-          <p className="text-xs text-slate-500 dark:text-night-400">
+          <p className="text-xs text-slate-500">
             Powered by WebRTC.
           </p>
         </div>
       </main>
-      <PWAInstallPrompt />
+      {!demo?.suppressPwa && <PWAInstallPrompt />}
     </div>
   );
 };

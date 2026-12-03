@@ -19,20 +19,22 @@ const cloudflareWebAnalytics = (): Plugin => ({
   },
 });
 
+const WORKER_ORIGIN = process.env.AERODROP_WORKER_ORIGIN ?? 'http://127.0.0.1:8787';
+
 export default defineConfig(({ mode }) => ({
   server: {
     port: 3000,
     host: '0.0.0.0',
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8787',
+        target: WORKER_ORIGIN,
         // Keep the page origin as Host: the Worker's same-origin gate compares
         // Origin/Referer against the request URL, so rewriting Host to :8787
         // would 403 every same-origin POST (and anything sending a Referer).
         changeOrigin: false,
       },
       '/ws-signaling': {
-        target: 'ws://127.0.0.1:8787',
+        target: WORKER_ORIGIN.replace(/^http/, 'ws'),
         ws: true,
         // Keep the page origin as Host so the Worker's same-origin gate sees a
         // matching Origin (browsers always send Origin on WebSocket upgrades).
@@ -50,6 +52,17 @@ export default defineConfig(({ mode }) => ({
     target: 'esnext',
     minify: 'oxc',
     cssCodeSplit: true,
-    chunkSizeWarningLimit: 1000
+    chunkSizeWarningLimit: 1000,
+    // 演示调试台是独立入口：只有 --mode demo 才构建 demo.html，产物落到 dist-demo。
+    // 生产构建（mode=production）仍只产出 index.html，物理上不引用任何 demo/** 代码。
+    outDir: mode === 'demo' ? 'dist-demo' : 'dist',
+    rollupOptions:
+      mode === 'demo'
+        ? {
+            input: path.resolve(__dirname, 'demo.html'),
+            // 演示调试台要按真实组件名定位；仅 demo 构建保留函数名，生产构建不受影响。
+            output: { keepNames: true },
+          }
+        : undefined
   }
 }));

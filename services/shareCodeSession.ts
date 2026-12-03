@@ -161,6 +161,14 @@ export const revokeShareSession = async (input: {
   }
 
   const secretHash = await computeShareSecretHash(input.secret, input.peerId);
+  const hooks = getAeroDropE2EHooks();
+  if (hooks?.revokeShareCodeOverride) {
+    return await hooks.revokeShareCodeOverride({
+      code: input.code,
+      peerId: input.peerId,
+      secretHash,
+    });
+  }
   const result = await revokeShareCode({
     code: input.code,
     peerId: input.peerId,
@@ -181,6 +189,14 @@ export const resumeShareSession = async (input: {
   }
 
   const secretHash = await computeShareSecretHash(input.secret, input.peerId);
+  const hooks = getAeroDropE2EHooks();
+  if (hooks?.resumeShareCodeOverride) {
+    return await hooks.resumeShareCodeOverride({
+      code: input.code,
+      peerId: input.peerId,
+      secretHash,
+    });
+  }
   const result = await resumeShareCode({ code: input.code, peerId: input.peerId, secretHash });
   return result.status === 'ok';
 };

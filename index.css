@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* 固定浅色：dark 变体改为 class 驱动且不启用 .dark，系统深色不再影响页面 */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   /* ---- Brand colors — 视觉世界不变 ---- */
   --color-brand-50: #eff6ff;
@@ -67,8 +70,17 @@
 
 @layer base {
   html {
+    color-scheme: light;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+
+  /* 现代排版：标题均衡换行、段落避免孤行（渐进增强，不支持的内核自动回退默认换行） */
+  h1, h2, h3, h4, h5, h6 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
   }
 
   /* 浏览器面进设计系统：选区 / 光标 / 焦点环 / 下划线偏移 */
@@ -79,21 +91,11 @@
   body {
     caret-color: var(--color-brand-600);
   }
-  @media (prefers-color-scheme: dark) {
-    body {
-      caret-color: var(--color-brand-400);
-    }
-  }
 
   /* 统一焦点环：2px + 2px offset，深浅两套都可见 */
   :focus-visible {
     outline: 2px solid var(--color-brand-600);
     outline-offset: 2px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :focus-visible {
-      outline-color: var(--color-brand-400);
-    }
   }
 
   a,
@@ -108,20 +110,33 @@
     transition-duration: var(--dur-fast);
   }
 
-  /* 滚条 */
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+  /* 滚条：优先用标准 scrollbar-color / scrollbar-width（可继承到所有滚动容器），
+     Chrome 121+ / Firefox / Safari 26 原生生效；旧 WebKit 才走下方 @supports 兜底。
+     这样现代内核不再需要 ::-webkit-scrollbar 私有伪元素。 */
+  html {
+    scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+    scrollbar-width: thin;
   }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: rgba(100, 116, 139, 0.35);
-    border-radius: var(--radius-pill);
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: rgba(100, 116, 139, 0.55);
+  /* 兜底：仅在支持 scrollbar-width 但不支持 scrollbar-color 的旧 WebKit 生效 */
+  @supports not (scrollbar-color: auto) {
+    html {
+      /* 复位 thin，避免 scrollbar-width 抑制 ::-webkit-scrollbar 自定义 */
+      scrollbar-width: auto;
+    }
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.35);
+      border-radius: var(--radius-pill);
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.55);
+    }
   }
 }
 
@@ -146,12 +161,19 @@
   }
   /* 屏内位移（模式指示器）用 ease-move */
   .motion-move {
+    transition-property: transform;
     transition-duration: var(--dur-base);
     transition-timing-function: var(--ease-move);
   }
   /* 过渡属性白名单：颜色/描边/阴影 + 只动 transform/opacity，替代 transition-all */
   .transition-ui {
     transition-property: color, background-color, border-color, fill, stroke, box-shadow, opacity, transform;
+  }
+  .transition-width {
+    transition-property: width;
+  }
+  .max-w-chat-bubble {
+    max-width: 85%;
   }
 }
 
@@ -167,9 +189,53 @@
     animation-iteration-count: 1 !important;
   }
   /* 进场动画的 keyframes 从 0% 透明/位移起步，取消动画后必须补回终态 */
-  [class*="animate-"] {
+  [class*="animate-"],
+  .profile-dialog {
     opacity: 1 !important;
     transform: none !important;
+  }
+}
+
+/* 原生 <dialog> 顶层弹层：阻止背景页面滚动（纯 CSS，渐进增强；
+   不要用 overflow:hidden / position:fixed 锁 html/body，会丢根滚动条并造成横向位移） */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* 原生 dialog 进场动画：@starting-style 提供起始态 + allow-discrete 过渡 display/overlay。
+   退出即时关闭（不做退场动画），仍尊重系统「减少动效」。 */
+.profile-dialog {
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--dur-base);
+  transition-timing-function: var(--ease-move);
+  transition-behavior: allow-discrete;
+}
+.profile-dialog[open] {
+  opacity: 1;
+  transform: scale(1);
+}
+.profile-dialog::backdrop {
+  transition-property: background-color, display, overlay;
+  transition-duration: var(--dur-base);
+  transition-timing-function: var(--ease-move);
+  transition-behavior: allow-discrete;
+}
+.profile-dialog[open]::backdrop {
+  background-color: rgb(15 23 42 / 0.4);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+@starting-style {
+  .profile-dialog[open] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  .profile-dialog[open]::backdrop {
+    background-color: transparent;
   }
 }
 

@@ -10,6 +10,9 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:demo": "vite --mode demo",
+    "build:demo": "tsc -p tsconfig.demo.json --noEmit && vite build --mode demo",
+    "preview:demo": "vite preview --mode demo --host 127.0.0.1 --port 3402 --strictPort",
     "dev:worker": "wrangler dev --config wrangler.jsonc",
     "build": "vite build",
     "preview": "npm run build && wrangler dev --config wrangler.jsonc",
@@ -33,6 +36,9 @@
   "dependencies": {
     "@hugeicons/core-free-icons": "^4.4.0",
     "@hugeicons/react": "^1.1.10",
+    "@number-flow/react": "^0.6.2",
+    "@radix-ui/react-collapsible": "^1.2.1",
+    "@radix-ui/react-slider": "^1.6.1",
     "@zip.js/zip.js": "^2.8.26",
     "lucide-react": "^0.555.0",
     "motion": "^14.10.1",

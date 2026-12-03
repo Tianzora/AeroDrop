@@ -55,10 +55,14 @@ figma/
 .claude/*
 .claude/settings.local.json
 private-docs/
-# docs/ 默认只留本地；设计与路线图两份纳入版本控制，方便评审与 CI 看到未决风险。
+.botharness/
+unslop-audit/
+# docs/ 默认只留本地；UI 设计框架、规模化设计与路线图纳入版本控制，方便评审与 CI 看到未决风险。
 docs/*
 !docs/design-scale-out.md
 !docs/ROADMAP-next.md
+!docs/design/
+!docs/design/*.md
 skills/
 
 # Defensive rule for accidental OS/cache dumps into repo root
@@ -66,3 +70,8 @@ skills/
 
 # 本地临时脚本/截图/构建验证产物
 .tmp/
+
+# 演示调试台（本地演示系统，按约定不入 Git）
+demo/
+demo.html
+dist-demo/

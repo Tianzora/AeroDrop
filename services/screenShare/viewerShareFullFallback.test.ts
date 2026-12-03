@@ -62,6 +62,25 @@ test('收到过画面再断：照旧走重连', () => {
   assert.equal(planViewerCallEndOutcome({ ...base, receivedStream: true }), 'reconnect');
 });
 
+test('房主在房间但还没开始共享：进入等待态，不能按断链重连或报超时', () => {
+  assert.equal(
+    planViewerCallEndOutcome({
+      ...base,
+      receivedStream: false,
+      dataChannelOpened: true,
+      hostWaiting: true,
+    }),
+    'waiting-for-share',
+  );
+});
+
+test('已经收到过画面时 hostWaiting 不成立：仍按断链重连', () => {
+  assert.equal(
+    planViewerCallEndOutcome({ ...base, receivedStream: true, hostWaiting: true }),
+    'reconnect',
+  );
+});
+
 test('数据通道开过就没被名额挡下：早期断链仍走重连，不能误报满员', () => {
   // 反证点：把判定里的 `&& !dataChannelOpened` 去掉，这条会变成 'suspected-share-full'。
   assert.equal(

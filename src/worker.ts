@@ -183,7 +183,7 @@ type SignalingEnvelope =
       message?: string;
       connectionId?: string;
       targetPeerId?: string;
-      kind?: 'data' | 'media';
+      kind?: 'data' | 'media' | 'room';
       /** 可重试的拒绝（如 offer 限流）带上建议等待时长，客户端据此显示倒计时。 */
       retryAfterMs?: number;
       /**
@@ -195,7 +195,7 @@ type SignalingEnvelope =
   | {
       type: 'offer' | 'answer';
       connectionId: string;
-      kind: 'data' | 'media';
+      kind: 'data' | 'media' | 'room';
       sourcePeerId: string;
       targetPeerId: string;
       description: RTCSessionDescriptionInit;
@@ -203,7 +203,7 @@ type SignalingEnvelope =
   | {
       type: 'ice-candidate';
       connectionId: string;
-      kind: 'data' | 'media';
+      kind: 'data' | 'media' | 'room';
       sourcePeerId: string;
       targetPeerId: string;
       candidate: RTCIceCandidateInit;
@@ -331,8 +331,6 @@ const fetchCloudflareTurnIceConfig = async (env: Env): Promise<IceConfigPayload 
 
   inflightCfIceConfig = (async () => {
     const ttlSeconds = getCloudflareTurnTtlSeconds(env);
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), CF_TURN_FETCH_TIMEOUT_MS);
 
     try {
       const response = await fetch(
@@ -344,7 +342,7 @@ const fetchCloudflareTurnIceConfig = async (env: Env): Promise<IceConfigPayload 
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({ ttl: ttlSeconds }),
-          signal: controller.signal,
+          signal: AbortSignal.timeout(CF_TURN_FETCH_TIMEOUT_MS),
         }
       );
 
@@ -369,8 +367,6 @@ const fetchCloudflareTurnIceConfig = async (env: Env): Promise<IceConfigPayload 
     } catch (error) {
       console.error('Failed to fetch Cloudflare TURN credentials', error);
       return null;
-    } finally {
-      clearTimeout(timeoutId);
     }
   })().finally(() => {
     inflightCfIceConfig = null;
@@ -417,9 +413,6 @@ const consumeIceConfigGlobalLimit = async (
   env: Env,
   clientKey: string
 ): Promise<IceConfigGlobalLimitOutcome> => {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), ICE_LIMIT_DO_TIMEOUT_MS);
-
   try {
     const stub = env.SIGNALING_HUB.get(env.SIGNALING_HUB.idFromName(SIGNALING_DO_NAME));
     const response = await stub.fetch(
@@ -427,7 +420,7 @@ const consumeIceConfigGlobalLimit = async (
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ clientKey }),
-        signal: controller.signal,
+        signal: AbortSignal.timeout(ICE_LIMIT_DO_TIMEOUT_MS),
       })
     );
     if (!response.ok) return { kind: 'unavailable' };
@@ -447,8 +440,6 @@ const consumeIceConfigGlobalLimit = async (
     return { kind: 'unavailable' };
   } catch {
     return { kind: 'unavailable' };
-  } finally {
-    clearTimeout(timeoutId);
   }
 };
 
@@ -1532,7 +1523,7 @@ export class SignalingHub extends DurableObject<Env> {
 
     // 跨片投递要 await 一次 RPC，同一 socket 的后续帧会在这里插队（ICE 候选先于
     // offer 投到对端就白丢了）。按 socket 串行化，保证「发送顺序 = 投递顺序」。
-    const deliveryError = payload as { connectionId?: string; kind?: 'data' | 'media' };
+    const deliveryError = payload as { connectionId?: string; kind?: 'data' | 'media' | 'room' };
     this.enqueueSignalingDelivery(
       ws,
       payload.targetPeerId,
@@ -2045,7 +2036,7 @@ export class SignalingHub extends DurableObject<Env> {
     ws: WebSocket,
     targetPeerId: string,
     message: string,
-    errorContext: { connectionId?: string; kind?: 'data' | 'media' }
+    errorContext: { connectionId?: string; kind?: 'data' | 'media' | 'room' }
   ): void {
     const previous = this.deliveryChains.get(ws) ?? Promise.resolve();
     const next = previous
@@ -2518,7 +2509,7 @@ export class SignalingHub extends DurableObject<Env> {
     message: string,
     connectionId?: string,
     targetPeerId?: string,
-    kind?: 'data' | 'media',
+    kind?: 'data' | 'media' | 'room',
     retryAfterMs?: number,
     limit?: 'session' | 'offer'
   ): void {

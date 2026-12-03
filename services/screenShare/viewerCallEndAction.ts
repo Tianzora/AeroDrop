@@ -15,6 +15,8 @@ export type ViewerCallEndAction =
   | 'stop'
   /** 用户自己停的：静默收尾。 */
   | 'stop-manual'
+  /** 房主在房间但还没开始共享：进入等待态，保留连接与聊天，不重连、不报错。 */
+  | 'wait-for-share'
   /** 交给 peer 级错误分类（分享者不在线、限流），本地不做动作。 */
   | 'await-peer-error'
   /** 媒体建连失败：报媒体失败文案，不重连、不报满员。 */
@@ -28,6 +30,7 @@ const ACTION_BY_OUTCOME: Record<ViewerCallEndOutcome, ViewerCallEndAction> = {
   'share-ended': 'end-share',
   'share-full': 'stop',
   'manual-stop': 'stop-manual',
+  'waiting-for-share': 'wait-for-share',
   'rate-limited': 'await-peer-error',
   'sharer-unavailable': 'await-peer-error',
   'media-failed': 'media-error',
