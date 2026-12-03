@@ -21,11 +21,16 @@ test('布局分档：<640 抽屉、640–1260 卡内堆叠、>1260 且放得下�
   assert.equal(resolveInteractionPanelLayout('inline', false, true), 'inline');
 });
 
-test('抽屉高度：默认占视口 78%，键盘弹出时贴住 visualViewport 并收紧', () => {
+test('抽屉高度：默认占视口 70%，键盘弹出时贴住 visualViewport 并收紧', () => {
   // 390×844 手机，无键盘。
   assert.deepEqual(
     resolveDrawerMetrics({ layoutViewportHeight: 844, visualViewportHeight: 844, visualViewportOffsetTop: 0 }),
-    { height: 658, bottom: 0 },
+    { height: 591, bottom: 0 },
+  );
+  // 360×800 手机，无键盘。
+  assert.deepEqual(
+    resolveDrawerMetrics({ layoutViewportHeight: 800, visualViewportHeight: 800, visualViewportOffsetTop: 0 }),
+    { height: 560, bottom: 0 },
   );
   // 键盘弹出：可视区 500，抽屉让到 492（留 8px 呼吸），底边贴可视区底。
   assert.deepEqual(

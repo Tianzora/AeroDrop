@@ -40,8 +40,8 @@ const getMobileViewportSnapshot = (): boolean =>
 export const useIsMobileInteractionViewport = (): boolean =>
   useSyncExternalStore(subscribeMobileViewport, getMobileViewportSnapshot, () => false);
 
-/** 抽屉默认占视口 78%，键盘（visualViewport 收缩）时再收紧，输入框不被遮住。 */
-export const DRAWER_HEIGHT_RATIO = 0.78;
+/** 抽屉默认占视口 70%，键盘（visualViewport 收缩）时再收紧，输入框不被遮住。 */
+export const DRAWER_HEIGHT_RATIO = 0.7;
 const DRAWER_VIEWPORT_GAP = 8;
 const DRAWER_MIN_HEIGHT = 240;
 /** 下拉超过自身高度 25% 或甩速 >600 即关闭。 */
@@ -238,7 +238,7 @@ export const InteractionDrawer: React.FC<InteractionDrawerProps> = ({ open, onOp
           tabIndex={-1}
           className="fixed inset-x-0 bottom-0 z-50 flex flex-col overflow-hidden rounded-t-card border border-slate-100 bg-white shadow-[0_-16px_48px_-20px_rgba(15,23,42,0.35)] outline-none"
           style={{
-            height: metrics ? `${metrics.height}px` : '78dvh',
+            height: metrics ? `${metrics.height}px` : '70dvh',
             bottom: metrics ? `${metrics.bottom}px` : 0,
             paddingBottom: 'env(safe-area-inset-bottom)',
           }}
