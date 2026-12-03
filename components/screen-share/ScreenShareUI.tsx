@@ -836,7 +836,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
           左右对齐；互动面板在桌面端（>1260px）是贴在共享卡右缘的 fixed 浮层（portal 到 body），
           不参与文档流、不挤压共享卡，因此两态共享卡的 x/width/常规高度保持一致；异常长内容时共享卡随内容增高、不内滚，浮层高度跟随卡片高度。窄屏（放不下时）回退为堆叠在卡片下方。 */}
       <div className="mx-auto flex w-full flex-col items-center gap-4">
-        <div ref={cardRef} className={`w-full max-w-xl min-w-0 shrink-0 flex flex-col bg-white rounded-card shadow-[0_8px_24px_rgba(15,23,42,0.06)] border border-slate-100 transition-colors motion-base animate-slide-up p-5 sm:p-6 min-h-[512px] sm:min-h-[560px]`}>
+        <div ref={cardRef} className={`w-full max-w-xl min-w-0 shrink-0 flex flex-col bg-white rounded-card shadow-[0_8px_24px_rgba(15,23,42,0.06)] border border-slate-100 transition-colors motion-base animate-slide-up p-5 sm:p-6 min-h-0 sm:min-h-[560px]`}>
         {/* 卡片头部：未进房时保持居中引导；进房后压成单行工具条，标题右侧直接承载
             共享状态、观众数与时长，避免再单独占一块状态区。 */}
         <div className={inRoomShell ? 'relative mb-6 flex min-h-12 items-center justify-between gap-3 text-left' : 'relative mb-5 text-center'}>
