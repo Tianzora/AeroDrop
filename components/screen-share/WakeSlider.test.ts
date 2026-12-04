@@ -17,10 +17,10 @@ const render = (overrides: Partial<React.ComponentProps<typeof WakeSlider>> = {}
       ariaLabel: '对方音量',
       formatValue: (v: number) => `${v}%`,
       showValue: false,
-      height: 40,
-      restHeight: 10,
-      gap: 3,
-      bars: 26,
+      height: 48,
+      restHeight: 7,
+      gap: 4,
+      bars: 32,
       ...overrides,
     }),
   );
@@ -38,9 +38,9 @@ test('对方音量滑块：自带 role=slider 与 % 读屏文案，不再是被�
   assert.doesNotMatch(markup, /type="range"/);
 });
 
-test('对方音量滑块：渲染 26 根条子，越界取值夹到 max', () => {
+test('对方音量滑块：渲染 32 根条子，越界取值夹到 max', () => {
   const markup = render({ value: 500 });
-  assert.equal((markup.match(/wake-slider__bar/g) ?? []).length, 26);
+  assert.equal((markup.match(/wake-slider__bar/g) ?? []).length, 32);
   assert.match(markup, /aria-valuenow="200"/);
   assert.match(markup, /aria-valuetext="200%"/);
 });
