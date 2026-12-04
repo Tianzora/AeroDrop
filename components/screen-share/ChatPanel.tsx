@@ -35,6 +35,8 @@ export interface ChatPanelProps {
    * 去掉圆角/描边/阴影与 384px 最小高度。
    */
   chrome?: 'card' | 'bare';
+  /** 初始激活的 tab，默认 chat；主要供深链/测试直接渲染语音页。 */
+  initialTab?: 'chat' | 'voice';
   className?: string;
 }
 
@@ -169,11 +171,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   localProfile,
   peerProfiles,
   chrome = 'card',
+  initialTab = 'chat',
   className = '',
 }) => {
   const [draft, setDraft] = useState('');
   // 聊天是主入口：默认落在「聊天」，语音始终需要用户主动点「加入语音」。
-  const [activeTab, setActiveTab] = useState<'chat' | 'voice'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'voice'>(initialTab ?? 'chat');
   const listRef = useRef<HTMLDivElement | null>(null);
   const reduceMotion = useReducedMotion();
   const isViewer = role === 'viewer';
@@ -402,30 +405,56 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   </button>
                 </div>
 
-                <label className="flex flex-col gap-1 rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-1 text-xs font-medium text-slate-600">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Volume2 size={14} className="text-slate-500" />
-                    对方音量
-                    <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
-                      {voice.volume}%
+                <div className="flex flex-col gap-2">
+                  <label className="flex flex-col gap-1 rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-1 text-xs font-medium text-slate-600">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Mic size={14} className="text-slate-500" />
+                      麦克风音量
+                      <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
+                        {voice.micVolume}%
+                      </span>
                     </span>
-                  </span>
-                  <WakeSlider
-                    min={0}
-                    max={200}
-                    step={10}
-                    value={voice.volume}
-                    onChange={(v) => voice.setVolume(v)}
-                    ariaLabel="对方音量"
-                    formatValue={(v) => `${v}%`}
-                    showValue={false}
-                    fillColor="var(--color-brand-600)"
-                    crestColor="var(--color-brand-400)"
-                    trackColor="#e7edf7"
-                    height={40}
-                    restHeight={8}
-                  />
-                </label>
+                    <WakeSlider
+                      min={0}
+                      max={200}
+                      step={10}
+                      value={voice.micVolume}
+                      onChange={(v) => voice.setMicVolume(v)}
+                      ariaLabel="我的麦克风音量"
+                      formatValue={(v) => `${v}%`}
+                      showValue={false}
+                      fillColor="var(--color-brand-600)"
+                      crestColor="var(--color-brand-400)"
+                      trackColor="#e7edf7"
+                      height={40}
+                      restHeight={8}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-1 text-xs font-medium text-slate-600">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Volume2 size={14} className="text-slate-500" />
+                      对方音量
+                      <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
+                        {voice.volume}%
+                      </span>
+                    </span>
+                    <WakeSlider
+                      min={0}
+                      max={200}
+                      step={10}
+                      value={voice.volume}
+                      onChange={(v) => voice.setVolume(v)}
+                      ariaLabel="对方音量"
+                      formatValue={(v) => `${v}%`}
+                      showValue={false}
+                      fillColor="var(--color-brand-600)"
+                      crestColor="var(--color-brand-400)"
+                      trackColor="#e7edf7"
+                      height={40}
+                      restHeight={8}
+                    />
+                  </label>
+                </div>
               </>
             )}
           </div>

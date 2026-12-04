@@ -205,12 +205,14 @@ test('语音 tab 接真实语音状态，不再显示「即将 / 通道尚未接
     joined: false,
     muted: false,
     volume: 100,
+    micVolume: 100,
     remoteMemberCount: 0,
     error: null,
     joinVoice: async () => {},
     leaveVoice: () => {},
     toggleMute: async () => {},
     setVolume: () => {},
+    setMicVolume: () => {},
     attachConnection: () => {},
     reset: () => {},
   };
@@ -220,6 +222,32 @@ test('语音 tab 接真实语音状态，不再显示「即将 / 通道尚未接
   assert.doesNotMatch(markup, /即将/);
   assert.doesNotMatch(markup, /语音通道尚未接通/);
   assert.doesNotMatch(markup, /下一阶段接入/);
+});
+
+test('语音页加入后并列渲染「麦克风音量」与「对方音量」两个 role=slider，且 aria 标签不同', () => {
+  const voice: RoomVoiceApi = {
+    joined: true,
+    muted: false,
+    volume: 100,
+    micVolume: 100,
+    remoteMemberCount: 0,
+    error: null,
+    joinVoice: async () => {},
+    leaveVoice: () => {},
+    toggleMute: async () => {},
+    setVolume: () => {},
+    setMicVolume: () => {},
+    attachConnection: () => {},
+    reset: () => {},
+  };
+  const markup = render({ voice, initialTab: 'voice' });
+  assert.equal((markup.match(/role="slider"/g) ?? []).length, 2);
+  assert.doesNotMatch(markup, /type="range"/);
+  assert.match(markup, /aria-label="我的麦克风音量"/);
+  assert.match(markup, /aria-label="对方音量"/);
+  // 两个标题与 % 徽标都在。
+  assert.match(markup, /麦克风音量/);
+  assert.match(markup, /对方音量/);
 });
 
 test('resolveAuthor 区分本机、peerProfiles 命中与短 peerId 回退', () => {
