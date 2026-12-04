@@ -402,7 +402,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   </button>
                 </div>
 
-                <label className="flex flex-col gap-2 rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-2.5 text-xs font-medium text-slate-600">
+                <label className="flex flex-col gap-1 rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-1 text-xs font-medium text-slate-600">
                   <span className="inline-flex items-center gap-1.5">
                     <Volume2 size={14} className="text-slate-500" />
                     对方音量
@@ -422,6 +422,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     fillColor="var(--color-brand-600)"
                     crestColor="var(--color-brand-400)"
                     trackColor="#e7edf7"
+                    height={40}
+                    restHeight={8}
                   />
                 </label>
               </>
