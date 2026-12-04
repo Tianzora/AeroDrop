@@ -334,7 +334,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         </>
       ) : (
-        <div role="tabpanel" aria-label="房间语音" className="flex min-h-0 flex-1 flex-col gap-3 px-3.5 py-3.5">
+        <div role="tabpanel" aria-label="房间语音" className="flex min-h-0 flex-1 flex-col gap-2 px-3 py-2.5">
           <div className="flex shrink-0 items-center justify-between gap-2 px-1">
             <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400">语音成员</p>
             <p className="truncate text-[11px] text-slate-400">
@@ -381,37 +381,37 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </button>
             ) : (
               <>
-                <div className="mb-3 flex gap-2">
+                <div className="mb-2 flex gap-2">
                   <button
                     type="button"
                     onClick={() => void voice.toggleMute()}
-                    className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
+                    className={`inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-full text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
                       voice.muted
                         ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100'
                         : 'bg-[#f1f5f9] text-slate-700 hover:bg-slate-200'
                     }`}
                   >
-                    {voice.muted ? <MicOff size={16} /> : <Mic size={16} />}
+                    {voice.muted ? <MicOff size={14} /> : <Mic size={14} />}
                     {voice.muted ? '取消静音' : '静音'}
                   </button>
                   <button
                     type="button"
                     onClick={voice.leaveVoice}
                     aria-label="离开语音"
-                    className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-red-200 px-3 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
+                    className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-red-200 px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
                   >
-                    <PhoneOff size={16} />
+                    <PhoneOff size={14} />
                     离开
                   </button>
                 </div>
 
-                <div className="rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-1 text-xs font-medium text-slate-600">
-                  <div className="flex flex-col gap-1">
+                <div className="rounded-control border border-slate-100 bg-[#f6f8fb] px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                  <div className="flex flex-col gap-0.5">
                     <label className="flex flex-col">
-                      <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 leading-none">
                         <Mic size={14} className="text-slate-500" />
                         麦克风音量
-                        <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
+                        <span className="ml-auto rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold leading-none text-slate-700">
                           {voice.micVolume}%
                         </span>
                       </span>
@@ -427,15 +427,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         fillColor="var(--color-brand-600)"
                         crestColor="var(--color-brand-400)"
                         trackColor="#e7edf7"
-                        height={40}
-                        restHeight={8}
+                        height={36}
+                        restHeight={6}
                       />
                     </label>
                     <label className="flex flex-col">
-                      <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 leading-none">
                         <Volume2 size={14} className="text-slate-500" />
                         对方音量
-                        <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
+                        <span className="ml-auto rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold leading-none text-slate-700">
                           {voice.volume}%
                         </span>
                       </span>
@@ -451,8 +451,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         fillColor="var(--color-brand-600)"
                         crestColor="var(--color-brand-400)"
                         trackColor="#e7edf7"
-                        height={40}
-                        restHeight={8}
+                        height={36}
+                        restHeight={6}
                       />
                     </label>
                   </div>

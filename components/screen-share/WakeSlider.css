@@ -25,7 +25,7 @@
   align-items: center;
   gap: var(--ws-gap);
   height: var(--ws-height);
-  min-height: 44px;
+  min-height: min(44px, var(--ws-height));
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
