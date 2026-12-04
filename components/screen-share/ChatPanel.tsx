@@ -5,6 +5,7 @@ import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 import { describeVoiceStatus } from '../../services/voice/voiceCore';
 import type { LocalProfile } from '../../services/profile/localProfile';
 import type { DisplayProfile } from '../../services/screenShare/peerProfile';
+import WakeSlider from './WakeSlider';
 
 export interface ChatPanelMessage {
   id: string;
@@ -409,18 +410,23 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                       {voice.volume}%
                     </span>
                   </span>
-                  <input
-                    type="range"
+                  <WakeSlider
                     min={0}
                     max={200}
                     step={10}
                     value={voice.volume}
-                    onChange={(event) => voice.setVolume(Number(event.target.value))}
-                    aria-label="对方音量"
-                    className="h-2 w-full cursor-pointer accent-brand-600"
-                    style={{ accentColor: 'var(--color-brand-600)' }}
+                    onChange={(v) => voice.setVolume(v)}
+                    ariaLabel="对方音量"
+                    formatValue={(v) => `${v}%`}
+                    showValue={false}
+                    fillColor="var(--color-brand-600)"
+                    crestColor="var(--color-brand-400)"
+                    trackColor="#e7edf7"
+                    height={40}
+                    restHeight={10}
+                    gap={3}
+                    bars={26}
                   />
-                  <span className="text-[11px] text-slate-400">调节对端播放音量 0–200%（不会改变对方麦克风）</span>
                 </label>
               </>
             )}

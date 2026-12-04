@@ -20,3 +20,13 @@ export async function resolve(specifier, context, nextResolve) {
   }
   return nextResolve(specifier, context);
 }
+
+// `.css` 导入只在 Vite/浏览器构建里生效；Node 直跑 TSX 时它仅供副作用，
+// 这里短路成空模块，避免默认加载器抛 ERR_UNKNOWN_FILE_EXTENSION。
+// 组件测试只断言 DOM 结构，不关心样式表产物。
+export async function load(url, context, nextLoad) {
+  if (url.endsWith('.css')) {
+    return { format: 'module', source: '', shortCircuit: true };
+  }
+  return nextLoad(url, context);
+}

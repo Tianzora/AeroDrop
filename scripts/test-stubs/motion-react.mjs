@@ -151,6 +151,20 @@ export const useMotionValue = (initial) => {
 
 export const useSpring = (initial) => useMotionValue(initial);
 
+/** WakeSlider 用：读速度的派生值，测试里只需要是个可读的 MotionValue。 */
+export const useVelocity = (initial) => useMotionValue(initial);
+
+/** 订阅数值变化；组件测试不跑动画帧，注册即视为已处理。 */
+export const useMotionValueEvent = () => {};
+
+/** 帧调度器：测试里没有真实 rAF，render 直接丢弃回调即可。 */
+export const frame = {
+  render: () => {},
+  postRender: () => () => {},
+  read: () => {},
+  cancel: () => {},
+};
+
 export const useTransform = (input, transformer) => {
   if (typeof input === 'function') {
     return new StubMotionValue(input());
