@@ -422,10 +422,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     fillColor="var(--color-brand-600)"
                     crestColor="var(--color-brand-400)"
                     trackColor="#e7edf7"
-                    height={48}
-                    restHeight={7}
-                    gap={4}
-                    bars={32}
                   />
                 </label>
               </>

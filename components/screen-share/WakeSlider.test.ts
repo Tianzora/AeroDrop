@@ -17,10 +17,6 @@ const render = (overrides: Partial<React.ComponentProps<typeof WakeSlider>> = {}
       ariaLabel: '对方音量',
       formatValue: (v: number) => `${v}%`,
       showValue: false,
-      height: 48,
-      restHeight: 7,
-      gap: 4,
-      bars: 32,
       ...overrides,
     }),
   );
