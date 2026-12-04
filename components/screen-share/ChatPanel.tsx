@@ -335,7 +335,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         </>
       ) : (
         <div role="tabpanel" aria-label="房间语音" className="flex min-h-0 flex-1 flex-col gap-3 px-3.5 py-3.5">
-          <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex shrink-0 items-center justify-between gap-2 px-1">
             <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400">语音成员</p>
             <p className="truncate text-[11px] text-slate-400">
               {voice
@@ -349,7 +349,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-col gap-2" aria-label="房间成员">
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" aria-label="房间成员">
             <MemberRow
               avatar={localProfile?.avatar ?? '🙂'}
               name={localProfile?.name ?? '我'}
@@ -363,12 +363,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
 
           {voice && voice.error && (
-            <p role="alert" className="rounded-control bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-700">
+            <p role="alert" className="shrink-0 rounded-control bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-700">
               {voice.error}
             </p>
           )}
 
-          <div className="mt-auto">
+          <div className="mt-auto shrink-0">
             {!voice?.joined ? (
               <button
                 type="button"
@@ -405,55 +405,57 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   </button>
                 </div>
 
-                <div className="flex flex-col gap-2">
-                  <label className="flex flex-col gap-1 rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-1 text-xs font-medium text-slate-600">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Mic size={14} className="text-slate-500" />
-                      麦克风音量
-                      <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
-                        {voice.micVolume}%
+                <div className="rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-1 text-xs font-medium text-slate-600">
+                  <div className="flex flex-col gap-1">
+                    <label className="flex flex-col">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Mic size={14} className="text-slate-500" />
+                        麦克风音量
+                        <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
+                          {voice.micVolume}%
+                        </span>
                       </span>
-                    </span>
-                    <WakeSlider
-                      min={0}
-                      max={200}
-                      step={10}
-                      value={voice.micVolume}
-                      onChange={(v) => voice.setMicVolume(v)}
-                      ariaLabel="我的麦克风音量"
-                      formatValue={(v) => `${v}%`}
-                      showValue={false}
-                      fillColor="var(--color-brand-600)"
-                      crestColor="var(--color-brand-400)"
-                      trackColor="#e7edf7"
-                      height={40}
-                      restHeight={8}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 rounded-control border border-slate-100 bg-[#f6f8fb] px-3 py-1 text-xs font-medium text-slate-600">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Volume2 size={14} className="text-slate-500" />
-                      对方音量
-                      <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
-                        {voice.volume}%
+                      <WakeSlider
+                        min={0}
+                        max={200}
+                        step={10}
+                        value={voice.micVolume}
+                        onChange={(v) => voice.setMicVolume(v)}
+                        ariaLabel="我的麦克风音量"
+                        formatValue={(v) => `${v}%`}
+                        showValue={false}
+                        fillColor="var(--color-brand-600)"
+                        crestColor="var(--color-brand-400)"
+                        trackColor="#e7edf7"
+                        height={40}
+                        restHeight={8}
+                      />
+                    </label>
+                    <label className="flex flex-col">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Volume2 size={14} className="text-slate-500" />
+                        对方音量
+                        <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
+                          {voice.volume}%
+                        </span>
                       </span>
-                    </span>
-                    <WakeSlider
-                      min={0}
-                      max={200}
-                      step={10}
-                      value={voice.volume}
-                      onChange={(v) => voice.setVolume(v)}
-                      ariaLabel="对方音量"
-                      formatValue={(v) => `${v}%`}
-                      showValue={false}
-                      fillColor="var(--color-brand-600)"
-                      crestColor="var(--color-brand-400)"
-                      trackColor="#e7edf7"
-                      height={40}
-                      restHeight={8}
-                    />
-                  </label>
+                      <WakeSlider
+                        min={0}
+                        max={200}
+                        step={10}
+                        value={voice.volume}
+                        onChange={(v) => voice.setVolume(v)}
+                        ariaLabel="对方音量"
+                        formatValue={(v) => `${v}%`}
+                        showValue={false}
+                        fillColor="var(--color-brand-600)"
+                        crestColor="var(--color-brand-400)"
+                        trackColor="#e7edf7"
+                        height={40}
+                        restHeight={8}
+                      />
+                    </label>
+                  </div>
                 </div>
               </>
             )}
