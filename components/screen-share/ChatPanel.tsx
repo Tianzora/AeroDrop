@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { useReducedMotion } from 'motion/react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Headphones, MessageCircle, Mic, MicOff, PhoneOff, Send, Volume2 } from 'lucide-react';
 import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 import { describeVoiceStatus } from '../../services/voice/voiceCore';
@@ -129,21 +130,21 @@ export const MemberRow: React.FC<{ avatar: string; name: string; isSelf?: boolea
   state,
   active,
 }) => (
-  <div className={`flex items-center gap-2.5 rounded-control border px-3 py-2.5 transition-colors ${active ? 'border-[#bfdbfe] bg-brand-50' : 'border-slate-100 bg-[#f6f8fb]'}`}>
+  <div className={`flex items-center gap-2.5 rounded-control border px-3 py-[3px] transition-colors ${active ? 'border-[#bfdbfe] bg-brand-50' : 'border-slate-100 bg-[#f6f8fb]'}`}>
     <span
       aria-hidden="true"
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-base ring-1 ring-slate-100"
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-sm ring-1 ring-slate-100"
     >
       {avatar}
     </span>
     <div className="min-w-0 flex-1">
       <div className="flex items-center gap-1.5">
-        <span className="min-w-0 max-w-40 truncate text-[13.5px] font-bold text-slate-700">{name}</span>
+        <span className="min-w-0 max-w-40 truncate text-[13px] font-bold text-slate-700">{name}</span>
         {isSelf && (
           <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10.5px] font-bold text-brand-600">你</span>
         )}
       </div>
-      {state && <p className={`mt-0.5 truncate text-[11.5px] ${active ? 'font-semibold text-green-600' : 'text-slate-400'}`}>{state}</p>}
+      {state && <p className={`mt-0.5 truncate text-[11px] ${active ? 'font-semibold text-green-600' : 'text-slate-400'}`}>{state}</p>}
     </div>
     {active && (
       <span className="inline-flex h-4 shrink-0 items-end gap-0.5" aria-hidden="true">
@@ -155,10 +156,131 @@ export const MemberRow: React.FC<{ avatar: string; name: string; isSelf?: boolea
   </div>
 );
 
+/** 音量浮层宽度（px），定位夹取与渲染共用同一常量。 */
+export const VOLUME_POPOVER_WIDTH = 250;
+
+export interface VolumePopoverLayoutInput {
+  buttonRect: { left: number; width: number; top: number };
+  viewportWidth: number;
+  viewportHeight: number;
+  popoverWidth?: number;
+  gap?: number;
+  margin?: number;
+}
+
+export interface VolumePopoverLayout {
+  left: number;
+  bottom: number;
+}
+
 /**
- * 右侧「互动」卡：默认不在页面里，由主卡上的「加入聊天房间」按钮展开。
- * 参考设计稿把聊天与语音放在同一列，用顶部 tab 切换；语音生产版尚未接入 M2，
- * 这里只展示规划说明，不伪造可通话控件。
+ * 浮层锚定在音量按钮正上方：水平居中并夹在视口内（留 margin），底边距按钮顶部 gap。
+ * 独立成纯函数，便于在 Node 里直接测边界夹取，无需 DOM 事件。
+ */
+export const resolveVolumePopoverLayout = (input: VolumePopoverLayoutInput): VolumePopoverLayout => {
+  const {
+    buttonRect,
+    viewportWidth,
+    viewportHeight,
+    popoverWidth = VOLUME_POPOVER_WIDTH,
+    gap = 8,
+    margin = 8,
+  } = input;
+  const centered = buttonRect.left + buttonRect.width / 2 - popoverWidth / 2;
+  const maxLeft = Math.max(margin, viewportWidth - popoverWidth - margin);
+  const left = Math.min(Math.max(margin, centered), maxLeft);
+  const bottom = viewportHeight - buttonRect.top + gap;
+  return { left, bottom };
+};
+
+/** 两条音量滑块的共同几何/配色（height32 restHeight6 gap3 bars26 品牌蓝），与旧常驻卡一致。 */
+const VOLUME_SLIDER_PROPS = {
+  min: 0,
+  max: 200,
+  step: 10,
+  showValue: false as const,
+  formatValue: (value: number) => `${value}%`,
+  fillColor: 'var(--color-brand-600)',
+  crestColor: 'var(--color-brand-400)',
+  trackColor: '#e7edf7',
+  height: 32,
+  restHeight: 6,
+  gap: 3,
+  bars: 26,
+};
+
+export interface VolumePopoverProps {
+  voice: RoomVoiceApi;
+  left: number;
+  bottom: number;
+  reduceMotion: boolean;
+}
+
+/**
+ * 音量浮层：portal 到 body、fixed 定位，向上弹在音量按钮上方，避免被抽屉/面板的
+ * overflow 裁掉。进/出场用 motion，prefers-reduced-motion 时只切透明度不做位移。
+ */
+export const VolumePopover = React.forwardRef<HTMLDivElement, VolumePopoverProps>(function VolumePopover(
+  { voice, left, bottom, reduceMotion },
+  ref,
+) {
+  const enter = reduceMotion ? { opacity: 0 } : { opacity: 0, y: 4 };
+  const rest = reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 };
+  const leave = reduceMotion
+    ? { opacity: 0, transition: { duration: 0.1 } }
+    : { opacity: 0, y: 4, transition: { duration: 0.1 } };
+  return (
+    <motion.div
+      ref={ref}
+      role="dialog"
+      aria-label="音量设置"
+      initial={enter}
+      animate={rest}
+      exit={leave}
+      transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+      style={{ position: 'fixed', left, bottom, width: VOLUME_POPOVER_WIDTH, zIndex: 60 }}
+      className="rounded-[14px] border border-slate-100 bg-white p-3 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.18)]"
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <div className="flex flex-col gap-3">
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+              <Mic size={14} className="text-slate-400" aria-hidden="true" />
+              我的麦克风音量
+            </span>
+            <span className="text-xs font-semibold tabular-nums text-slate-600">{voice.micVolume}%</span>
+          </div>
+          <WakeSlider
+            {...VOLUME_SLIDER_PROPS}
+            value={voice.micVolume}
+            onChange={(value) => voice.setMicVolume(value)}
+            ariaLabel="我的麦克风音量"
+          />
+        </div>
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+              <Volume2 size={14} className="text-slate-400" aria-hidden="true" />
+              对方音量
+            </span>
+            <span className="text-xs font-semibold tabular-nums text-slate-600">{voice.volume}%</span>
+          </div>
+          <WakeSlider
+            {...VOLUME_SLIDER_PROPS}
+            value={voice.volume}
+            onChange={(value) => voice.setVolume(value)}
+            ariaLabel="对方音量"
+          />
+        </div>
+      </div>
+    </motion.div>
+  );
+});
+
+/**
+ * 右侧「互动」卡：默认不在页面里，由主卡上的「互动」按钮展开。
+ * 参考设计稿把聊天与语音放在同一列，用顶部 tab 切换；语音页把音量滑块收进底部图标条弹出的浮层。
  */
 export const ChatPanel: React.FC<ChatPanelProps> = ({
   role,
@@ -179,6 +301,60 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [activeTab, setActiveTab] = useState<'chat' | 'voice'>(initialTab ?? 'chat');
   const listRef = useRef<HTMLDivElement | null>(null);
   const reduceMotion = useReducedMotion();
+
+  // 底部音量浮层：只在需要时挂载（关闭即卸载 DOM），定位由音量按钮的 rect 现算。
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const [volumePos, setVolumePos] = useState<VolumePopoverLayout | null>(null);
+  const volumeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const volumePopoverRef = useRef<HTMLDivElement | null>(null);
+
+  const openVolume = useCallback(() => {
+    const button = volumeButtonRef.current;
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    setVolumePos(
+      resolveVolumePopoverLayout({
+        buttonRect: { left: rect.left, width: rect.width, top: rect.top },
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+      }),
+    );
+    setVolumeOpen(true);
+  }, []);
+
+  const closeVolume = useCallback((restoreFocus: boolean) => {
+    setVolumeOpen(false);
+    if (restoreFocus) volumeButtonRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  // 打开时：点外部关闭、Esc 关闭并还焦，且把焦点送进第一个可交互元素（麦克风滑块）。
+  useEffect(() => {
+    if (!volumeOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (volumePopoverRef.current?.contains(target)) return;
+      if (volumeButtonRef.current?.contains(target)) return;
+      closeVolume(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closeVolume(true);
+    };
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('keydown', handleKeyDown);
+    volumePopoverRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus({ preventScroll: true });
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [volumeOpen, closeVolume]);
+
+  // 切 tab / 离开语音时收起浮层，避免下次回来沿用旧坐标复现。
+  useEffect(() => {
+    setVolumeOpen(false);
+  }, [activeTab, voice?.joined]);
   const isViewer = role === 'viewer';
   // 房主即使还没有观众（没有 open 的 room 连接）也能先留言：消息先写本地历史，
   // 观众加入时由房主的聊天历史快照补齐。观看端仍然只有连通后才能发。
@@ -381,82 +557,56 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </button>
             ) : (
               <>
-                <div className="mb-2 flex gap-2">
+                <div className="flex items-center justify-center gap-3 py-2">
+                  <button
+                    ref={volumeButtonRef}
+                    type="button"
+                    aria-label="音量设置"
+                    title="音量设置"
+                    aria-haspopup="dialog"
+                    aria-expanded={volumeOpen}
+                    onClick={() => (volumeOpen ? closeVolume(false) : openVolume())}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
+                  >
+                    <Volume2 size={18} />
+                  </button>
                   <button
                     type="button"
+                    aria-label={voice.muted ? '取消静音' : '静音'}
+                    title={voice.muted ? '取消静音' : '静音'}
+                    aria-pressed={voice.muted}
                     onClick={() => void voice.toggleMute()}
-                    className={`inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-full text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
-                      voice.muted
-                        ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100'
-                        : 'bg-[#f1f5f9] text-slate-700 hover:bg-slate-200'
-                    }`}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
                   >
-                    {voice.muted ? <MicOff size={14} /> : <Mic size={14} />}
-                    {voice.muted ? '取消静音' : '静音'}
+                    {voice.muted ? <MicOff size={18} /> : <Mic size={18} />}
                   </button>
                   <button
                     type="button"
-                    onClick={voice.leaveVoice}
                     aria-label="离开语音"
-                    className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-red-200 px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
+                    title="离开语音"
+                    onClick={voice.leaveVoice}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-red-100 bg-red-50 text-red-600 transition-colors hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-200"
                   >
-                    <PhoneOff size={14} />
-                    离开
+                    <PhoneOff size={18} />
                   </button>
                 </div>
-
-                <div className="rounded-control border border-slate-100 bg-[#f6f8fb] px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                  <div className="flex flex-col gap-0.5">
-                    <label className="flex flex-col">
-                      <span className="inline-flex items-center gap-1.5 leading-none">
-                        <Mic size={14} className="text-slate-500" />
-                        麦克风音量
-                        <span className="ml-auto rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold leading-none text-slate-700">
-                          {voice.micVolume}%
-                        </span>
-                      </span>
-                      <WakeSlider
-                        min={0}
-                        max={200}
-                        step={10}
-                        value={voice.micVolume}
-                        onChange={(v) => voice.setMicVolume(v)}
-                        ariaLabel="我的麦克风音量"
-                        formatValue={(v) => `${v}%`}
-                        showValue={false}
-                        fillColor="var(--color-brand-600)"
-                        crestColor="var(--color-brand-400)"
-                        trackColor="#e7edf7"
-                        height={36}
-                        restHeight={6}
-                      />
-                    </label>
-                    <label className="flex flex-col">
-                      <span className="inline-flex items-center gap-1.5 leading-none">
-                        <Volume2 size={14} className="text-slate-500" />
-                        对方音量
-                        <span className="ml-auto rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold leading-none text-slate-700">
-                          {voice.volume}%
-                        </span>
-                      </span>
-                      <WakeSlider
-                        min={0}
-                        max={200}
-                        step={10}
-                        value={voice.volume}
-                        onChange={(v) => voice.setVolume(v)}
-                        ariaLabel="对方音量"
-                        formatValue={(v) => `${v}%`}
-                        showValue={false}
-                        fillColor="var(--color-brand-600)"
-                        crestColor="var(--color-brand-400)"
-                        trackColor="#e7edf7"
-                        height={36}
-                        restHeight={6}
-                      />
-                    </label>
-                  </div>
-                </div>
+                {typeof document !== 'undefined'
+                  ? createPortal(
+                      <AnimatePresence>
+                        {volumeOpen && volumePos ? (
+                          <VolumePopover
+                            key="volume-popover"
+                            voice={voice}
+                            left={volumePos.left}
+                            bottom={volumePos.bottom}
+                            reduceMotion={Boolean(reduceMotion)}
+                            ref={volumePopoverRef}
+                          />
+                        ) : null}
+                      </AnimatePresence>,
+                      document.body,
+                    )
+                  : null}
               </>
             )}
           </div>

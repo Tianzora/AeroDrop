@@ -4,7 +4,7 @@ import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { ChatPanel, MemberRow, formatClock, handleDraftChange, handleDraftKeyDown, isChatSendDisabled, resolveAuthor, submitChatDraft } from './ChatPanel.tsx';
+import { ChatPanel, MemberRow, VolumePopover, formatClock, handleDraftChange, handleDraftKeyDown, isChatSendDisabled, resolveAuthor, resolveVolumePopoverLayout, submitChatDraft } from './ChatPanel.tsx';
 import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 
 const baseProps: React.ComponentProps<typeof ChatPanel> = {
@@ -14,6 +14,23 @@ const baseProps: React.ComponentProps<typeof ChatPanel> = {
   onSend: () => {},
   connectingHint: '正在建立聊天通道',
 };
+
+const makeVoice = (overrides: Partial<RoomVoiceApi> = {}): RoomVoiceApi => ({
+  joined: true,
+  muted: false,
+  volume: 100,
+  micVolume: 100,
+  remoteMemberCount: 0,
+  error: null,
+  joinVoice: async () => {},
+  leaveVoice: () => {},
+  toggleMute: async () => {},
+  setVolume: () => {},
+  setMicVolume: () => {},
+  attachConnection: () => {},
+  reset: () => {},
+  ...overrides,
+});
 
 const render = (overrides: Partial<React.ComponentProps<typeof ChatPanel>> = {}) =>
   renderToStaticMarkup(React.createElement(ChatPanel, { ...baseProps, ...overrides }));
@@ -224,30 +241,77 @@ test('语音 tab 接真实语音状态，不再显示「即将 / 通道尚未接
   assert.doesNotMatch(markup, /下一阶段接入/);
 });
 
-test('语音页加入后并列渲染「麦克风音量」与「对方音量」两个 role=slider，且 aria 标签不同', () => {
-  const voice: RoomVoiceApi = {
-    joined: true,
-    muted: false,
-    volume: 100,
-    micVolume: 100,
-    remoteMemberCount: 0,
-    error: null,
-    joinVoice: async () => {},
-    leaveVoice: () => {},
-    toggleMute: async () => {},
-    setVolume: () => {},
-    setMicVolume: () => {},
-    attachConnection: () => {},
-    reset: () => {},
-  };
-  const markup = render({ voice, initialTab: 'voice' });
-  assert.equal((markup.match(/role="slider"/g) ?? []).length, 2);
+test('语音页加入后底部是音量/静音/离开三个图标按钮，音量滑块默认不常驻 DOM', () => {
+  const markup = render({ voice: makeVoice(), initialTab: 'voice' });
+  // 三个圆形图标按钮，可访问名称齐全，title 与 aria-label 一致。
+  assert.match(markup, /aria-label="音量设置"/);
+  assert.match(markup, /title="音量设置"/);
+  assert.match(markup, /aria-haspopup="dialog"/);
+  assert.match(markup, /aria-label="静音"/);
+  assert.match(markup, /title="静音"/);
+  assert.match(markup, /aria-pressed="false"/);
+  assert.match(markup, /aria-label="离开语音"/);
+  assert.match(markup, /title="离开语音"/);
+  // 浮层关闭时滑块卸载，页面里没有 role=slider，也没有占位容器。
+  assert.equal((markup.match(/role="slider"/g) ?? []).length, 0);
   assert.doesNotMatch(markup, /type="range"/);
+});
+
+test('静音态下按钮切到「取消静音」且 aria-pressed 反映状态', () => {
+  const markup = render({ voice: makeVoice({ muted: true }), initialTab: 'voice' });
+  assert.match(markup, /aria-label="取消静音"/);
+  assert.match(markup, /title="取消静音"/);
+  assert.match(markup, /aria-pressed="true"/);
+});
+
+test('音量浮层打开态渲染 dialog 与麦克风/对方两条滑块，含百分比数值', () => {
+  const markup = renderToStaticMarkup(
+    React.createElement(VolumePopover, {
+      voice: makeVoice({ micVolume: 80, volume: 120 }),
+      left: 40,
+      bottom: 200,
+      reduceMotion: true,
+    }),
+  );
+  assert.match(markup, /role="dialog"/);
+  assert.match(markup, /aria-label="音量设置"/);
+  assert.equal((markup.match(/role="slider"/g) ?? []).length, 2);
   assert.match(markup, /aria-label="我的麦克风音量"/);
   assert.match(markup, /aria-label="对方音量"/);
-  // 两个标题与 % 徽标都在。
-  assert.match(markup, /麦克风音量/);
-  assert.match(markup, /对方音量/);
+  assert.match(markup, /80%/);
+  assert.match(markup, /120%/);
+  // 品牌蓝填充与几何参数落到 WakeSlider 的样式变量上。
+  assert.match(markup, /--ws-height:32px/);
+});
+
+test('音量浮层定位锚在按钮正上方，并左右夹在视口内', () => {
+  // 居中：按钮中心对齐浮层中心，底边 = 视口高 - 按钮顶 + gap。
+  assert.deepEqual(
+    resolveVolumePopoverLayout({
+      buttonRect: { left: 175, width: 40, top: 700 },
+      viewportWidth: 390,
+      viewportHeight: 844,
+    }),
+    { left: 70, bottom: 152 },
+  );
+  // 靠近右缘：右边界夹到 viewportWidth - 宽 - margin。
+  assert.equal(
+    resolveVolumePopoverLayout({
+      buttonRect: { left: 360, width: 40, top: 700 },
+      viewportWidth: 390,
+      viewportHeight: 844,
+    }).left,
+    132,
+  );
+  // 靠近左缘：左边界夹到 margin。
+  assert.equal(
+    resolveVolumePopoverLayout({
+      buttonRect: { left: 0, width: 40, top: 700 },
+      viewportWidth: 390,
+      viewportHeight: 844,
+    }).left,
+    8,
+  );
 });
 
 test('resolveAuthor 区分本机、peerProfiles 命中与短 peerId 回退', () => {
