@@ -254,9 +254,9 @@ test('落地页未进房只显示屏幕共享卡，不渲染互动卡与双栏',
   assert.doesNotMatch(markup, /lg:max-w-5xl/);
   assert.doesNotMatch(markup, /lg:grid-cols/);
   assert.match(markup, /max-w-xl/);
-  // 与接收卡同一基准高度：内容少时保持基线，内容多时随内容增高，不出现卡内滚动。
-  assert.match(markup, /min-h-\[512px\]/);
-  assert.match(markup, /sm:min-h-\[560px\]/);
+  // 窄屏（<640）高度交给内容，避免 390 宽下留出 512px 的死空白；桌面仍保持 560 基线。
+  assert.match(markup, /min-h-0 sm:min-h-\[560px\]/);
+  assert.doesNotMatch(markup, /min-h-\[512px\]/);
   assert.doesNotMatch(markup, /overflow-y-auto/);
   assert.match(markup, /屏幕共享/);
 });
@@ -831,12 +831,12 @@ test('观看端等待/暂停/他人共享时实时链接只出现一次', () => 
   }
 });
 
-test('共享卡与接收卡使用同一最小高度，内容多时随内容增高，不出现卡内滚动条', () => {
+test('共享卡窄屏高度随内容、桌面保持 560 基线，不出现卡内滚动条', () => {
   const markup = render({
     isSharing: true,
     shareLink: 'https://example.com/#/screen-share?view=AERO-abc',
   });
-  assert.match(markup, /min-h-\[512px\]/);
-  assert.match(markup, /sm:min-h-\[560px\]/);
+  assert.match(markup, /min-h-0 sm:min-h-\[560px\]/);
+  assert.doesNotMatch(markup, /min-h-\[512px\]/);
   assert.doesNotMatch(markup, /overflow-y-auto/);
 });
