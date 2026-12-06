@@ -24,7 +24,7 @@ export function AppModeNav({ activeMode, onChange }: AppModeNavProps) {
 
   return (
     <div className="w-full max-w-xl mb-8 relative z-10">
-      <div className="bg-white p-1.5 rounded-full shadow-card border border-slate-50">
+      <div className="bg-white p-1.5 rounded-full shadow-card border border-slate-50 overflow-hidden">
         <GooeyNav
           items={NAV_ITEMS}
           activeIndex={activeIndex}
