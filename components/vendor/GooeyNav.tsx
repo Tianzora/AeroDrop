@@ -407,7 +407,7 @@ const GooeyNav = ({
     fallback.style.display = pipeline ? 'none' : 'block';
     canvas.style.display = pipeline ? 'block' : 'none';
 
-    const view = { width: 0, height: 0 };
+    const view = { width: 0, height: 0, scale: 1 };
     let rects: Rect[] = [];
     let target = -1;
     const pills = new Map<number, PillState>();
@@ -419,6 +419,7 @@ const GooeyNav = ({
     const tintData = new Float32Array(MAX_DROPS * 3);
     let raf = 0;
     let syncRaf = 0;
+    let readyRaf = 0;
     let last = 0;
     let disposed = false;
 
@@ -429,6 +430,7 @@ const GooeyNav = ({
       const s = scale > 0 ? scale : 1;
       view.width = box.width;
       view.height = box.height;
+      view.scale = s;
       const outerWidth = box.width + MARGIN * 2;
       const outerHeight = box.height + MARGIN * 2;
       Object.assign(canvas.style, {
@@ -439,14 +441,23 @@ const GooeyNav = ({
       });
       const width = Math.max(1, Math.round(outerWidth * ratio));
       const height = Math.max(1, Math.round(outerHeight * ratio));
+      let resized = false;
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
+        resized = true;
       }
       rects = Array.from(list.children).map(item => {
         const rect = item.getBoundingClientRect();
         return { x: rect.left - box.left, y: rect.top - box.top, w: rect.width, h: rect.height };
       });
+
+      // 改 canvas.width/height 会清空 WebGL drawing buffer。缩放过渡期间 measure 每帧重设尺寸，
+      // 如果只测不画，最后一个尺寸会把静止胶囊留成空白；尺寸变了就立刻补一帧。
+      if (resized && target >= 0) {
+        if (!drops.length) settle(target);
+        else render();
+      }
 
       // 祖先节点的 transform 可能还在过渡（演示台会从初始 scale 过渡到 fitScale），
       // 而 ResizeObserver 只看布局尺寸、看不到 transform 变化；等缩放稳定后补测一次。
@@ -572,9 +583,12 @@ const GooeyNav = ({
       if (!pipeline || !gl) {
         const box = shape(target, 1);
         if (box) {
-          fallback.style.transform = `translate(${box.x.toFixed(2)}px, ${box.y.toFixed(2)}px)`;
-          fallback.style.width = `${box.w}px`;
-          fallback.style.height = `${box.h}px`;
+          // 祖先 transform 缩放会让 CSS px 再缩一次；rects 已是缩放后的视口坐标，
+          // 除回 scale 才能和 canvas 的 CSS 尺寸保持同一套坐标。
+          const s = view.scale > 0 ? view.scale : 1;
+          fallback.style.transform = `translate(${(box.x / s).toFixed(2)}px, ${(box.y / s).toFixed(2)}px)`;
+          fallback.style.width = `${(box.w / s).toFixed(2)}px`;
+          fallback.style.height = `${(box.h / s).toFixed(2)}px`;
         }
         fallback.style.opacity = box ? '1' : '0';
         return;
@@ -789,23 +803,47 @@ const GooeyNav = ({
       wake();
     };
 
-    const resizeObserver = new ResizeObserver(() => {
+    const repaint = (): void => {
       measure();
       if (!drops.length) settle(target < 0 ? indexRef.current : target);
-      else render();
-    });
+      else {
+        render();
+        wake();
+      }
+    };
+
+    const resizeObserver = new ResizeObserver(repaint);
     resizeObserver.observe(stage);
     resizeObserver.observe(list);
+
+    // 舞台可能从父级 display:none、标签页后台或屏幕外重新进入可见区；
+    // ResizeObserver 不一定会为 display/visibility 变化补发尺寸变化，故显式重测重画。
+    const visibilityObserver =
+      typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver((entries) => {
+            if (!entries.some((entry) => entry.isIntersecting)) return;
+            repaint();
+          });
+    visibilityObserver?.observe(stage);
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === 'visible') repaint();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     list.addEventListener('pointerover', onOver);
     list.addEventListener('pointerleave', onLeave);
 
     measure();
     settle(indexRef.current);
+    // 首帧绘制后浏览器才完成合成；再补一帧，避免 drawing buffer 在静止态被清空。
+    readyRaf = requestAnimationFrame(() => {
+      if (disposed) return;
+      repaint();
+    });
     document.fonts?.ready.then(() => {
       if (disposed) return;
-      measure();
-      if (!drops.length) settle(target);
+      repaint();
     });
 
     engineRef.current = {
@@ -820,7 +858,10 @@ const GooeyNav = ({
       disposed = true;
       cancelAnimationFrame(raf);
       cancelAnimationFrame(syncRaf);
+      cancelAnimationFrame(readyRaf);
       resizeObserver.disconnect();
+      visibilityObserver?.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       list.removeEventListener('pointerover', onOver);
       list.removeEventListener('pointerleave', onLeave);
       if (gl && pipeline) {
@@ -843,17 +884,22 @@ const GooeyNav = ({
 
   const labels = (interactive: boolean) =>
     items.map((item, index) => {
-      const content = (
-        <>
-          {item.icon && <span className={ICON}>{item.icon}</span>}
-          {item.label && <span>{item.label}</span>}
-        </>
-      );
+      // 当前项的可视文字只由 overlay 的白字负责；基础层文字透明，避免 canvas 迟到时
+      // 深色字与白 ghost 叠成洗淡的灰字。ghost 自身仍用 --gn-active-ink 上色。
+      const content = (transparent: boolean) => {
+        const ink = transparent ? ' text-transparent' : '';
+        return (
+          <>
+            {item.icon && <span className={`${ICON}${ink}`}>{item.icon}</span>}
+            {item.label && <span className={transparent ? 'text-transparent' : undefined}>{item.label}</span>}
+          </>
+        );
+      };
       if (!interactive) {
         // clip-path 在祖先 transform 缩放后会错位；只渲染当前项的 ghost，其余槽位留空。
         return (
           <li key={index} className="flex flex-1">
-            {index === current && <span className={GHOST}>{content}</span>}
+            {index === current && <span className={GHOST}>{content(false)}</span>}
           </li>
         );
       }
@@ -875,11 +921,11 @@ const GooeyNav = ({
         >
           {item.href ? (
             <a href={item.href} {...shared}>
-              {content}
+              {content(index === current)}
             </a>
           ) : (
             <button type="button" {...shared}>
-              {content}
+              {content(index === current)}
             </button>
           )}
         </li>
