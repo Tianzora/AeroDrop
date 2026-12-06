@@ -162,7 +162,7 @@ const FRAMED =
   'rounded-full p-[var(--gn-pad)] backdrop-blur-[20px] backdrop-saturate-[1.6] [background:var(--gn-frame)] [box-shadow:var(--gn-frame-shadow)]';
 const LIST_BASE = 'm-0 flex w-full list-none flex-wrap gap-[var(--gn-gap)] p-0';
 const LIST = `relative ${LIST_BASE}`;
-const OVERLAY = `${LIST_BASE} pointer-events-none invisible absolute inset-0 text-[var(--gn-active-ink)]`;
+const OVERLAY = `${LIST_BASE} pointer-events-none invisible absolute inset-0 z-40 text-[var(--gn-active-ink)]`;
 const LINK_BASE =
   'inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-full border-none bg-transparent px-[var(--gn-x)] py-[var(--gn-y)] [font-family:inherit] [font-size:inherit] [line-height:inherit] font-medium no-underline';
 const LINK = `${LINK_BASE} cursor-pointer text-[var(--gn-muted)] transition-colors duration-200 [-webkit-tap-highlight-color:transparent] group-data-[active]:text-[var(--gn-ink)] hover:text-[var(--gn-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gn-ink)]`;
@@ -909,7 +909,7 @@ const GooeyNav = ({
         <ul ref={listRef} className={LIST}>
           {labels(true)}
         </ul>
-        <canvas ref={canvasRef} className="pointer-events-none absolute left-0 top-0" aria-hidden="true" />
+        <canvas ref={canvasRef} className="pointer-events-none absolute left-0 top-0 z-30" aria-hidden="true" />
         <ul ref={overlayRef} className={OVERLAY} aria-hidden="true">
           {labels(false)}
         </ul>
