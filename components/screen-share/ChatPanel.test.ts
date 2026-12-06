@@ -4,7 +4,7 @@ import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { ChatPanel, MemberRow, VolumePopover, formatClock, handleDraftChange, handleDraftKeyDown, isChatSendDisabled, resolveAuthor, resolveVolumePopoverLayout, submitChatDraft } from './ChatPanel.tsx';
+import { ChatPanel, MemberRow, VolumePopover, formatClock, handleDraftChange, handleDraftKeyDown, handleVolumePopoverKeyDown, isChatSendDisabled, resolveAuthor, resolveVolumePopoverLayout, submitChatDraft } from './ChatPanel.tsx';
 import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 
 const baseProps: React.ComponentProps<typeof ChatPanel> = {
@@ -275,6 +275,8 @@ test('音量浮层打开态渲染 dialog 与麦克风/对方两条滑块，含�
   );
   assert.match(markup, /role="dialog"/);
   assert.match(markup, /aria-label="音量设置"/);
+  // 带稳定属性，InteractionDrawer 靠它把浮层里的可聚焦元素并入 Tab 循环。
+  assert.match(markup, /data-volume-portal/);
   assert.equal((markup.match(/role="slider"/g) ?? []).length, 2);
   assert.match(markup, /aria-label="我的麦克风音量"/);
   assert.match(markup, /aria-label="对方音量"/);
@@ -282,6 +284,39 @@ test('音量浮层打开态渲染 dialog 与麦克风/对方两条滑块，含�
   assert.match(markup, /120%/);
   // 品牌蓝填充与几何参数落到 WakeSlider 的样式变量上。
   assert.match(markup, /--ws-height:32px/);
+});
+
+test('浮层 Escape 只处理 Escape 且先 preventDefault，供抽屉据此跳过关闭', () => {
+  const makeEvent = (key: string) => {
+    const event = {
+      key,
+      defaultPrevented: false,
+      preventDefault() {
+        event.defaultPrevented = true;
+      },
+    };
+    return event;
+  };
+
+  let closed = 0;
+  const escape = makeEvent('Escape');
+  assert.equal(
+    handleVolumePopoverKeyDown(escape, () => {
+      closed += 1;
+    }),
+    true,
+  );
+  // 捕获阶段先 preventDefault，InteractionDrawer 看到 defaultPrevented 就不会连带关抽屉。
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(closed, 1);
+
+  // 其它键不拦、不关。
+  const other = makeEvent('Tab');
+  assert.equal(handleVolumePopoverKeyDown(other, () => {
+    closed += 1;
+  }), false);
+  assert.equal(other.defaultPrevented, false);
+  assert.equal(closed, 1);
 });
 
 test('音量浮层定位锚在按钮正上方，并左右夹在视口内', () => {

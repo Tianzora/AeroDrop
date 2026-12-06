@@ -209,6 +209,21 @@ const VOLUME_SLIDER_PROPS = {
   bars: 26,
 };
 
+/**
+ * 音量浮层的 Escape 处理：只认 Escape，先 preventDefault 再关闭。
+ * 该处理以捕获阶段注册（见 ChatPanel 的 effect），会先于 InteractionDrawer 的 document
+ * 冒泡监听执行；抽屉据此判断 defaultPrevented 后跳过关闭，避免一次 Escape 连带关掉手机抽屉。
+ */
+export const handleVolumePopoverKeyDown = (
+  event: Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'preventDefault'>,
+  close: () => void,
+): boolean => {
+  if (event.key !== 'Escape') return false;
+  event.preventDefault();
+  close();
+  return true;
+};
+
 export interface VolumePopoverProps {
   voice: RoomVoiceApi;
   left: number;
@@ -234,6 +249,7 @@ export const VolumePopover = React.forwardRef<HTMLDivElement, VolumePopoverProps
       ref={ref}
       role="dialog"
       aria-label="音量设置"
+      data-volume-portal=""
       initial={enter}
       animate={rest}
       exit={leave}
@@ -338,16 +354,16 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       closeVolume(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      closeVolume(true);
+      handleVolumePopoverKeyDown(event, () => closeVolume(true));
     };
     document.addEventListener('pointerdown', handlePointerDown, true);
-    document.addEventListener('keydown', handleKeyDown);
+    // 捕获阶段监听：先于 InteractionDrawer 的 document 冒泡监听处理 Escape，
+    // 通过 preventDefault 让抽屉看到 defaultPrevented 后不再连带关闭。
+    document.addEventListener('keydown', handleKeyDown, true);
     volumePopoverRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown, true);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [volumeOpen, closeVolume]);
 

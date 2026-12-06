@@ -82,11 +82,42 @@ export const shouldDismissInteractionDrawer = (input: {
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** 音量浮层 portal 到 body，不在抽屉容器里；用这个稳定属性定位它。 */
+export const VOLUME_PORTAL_SELECTOR = '[data-volume-portal]';
+const VOLUME_TRIGGER_LABEL = '音量设置';
+
+const isVolumeTrigger = (node: HTMLElement): boolean =>
+  node.getAttribute('aria-label') === VOLUME_TRIGGER_LABEL ||
+  node.getAttribute('title') === VOLUME_TRIGGER_LABEL;
+
+/**
+ * 把浮层里的可聚焦元素并入抽屉的 Tab 循环，按视觉顺序排在触发它的「音量设置」按钮之后；
+ * 找不到触发按钮就追加到末尾。portalNodes 为空（浮层没开）时原样返回 base。
+ */
+export const mergePortalFocusables = <T,>(
+  base: T[],
+  portalNodes: T[],
+  isTrigger: (node: T) => boolean,
+): T[] => {
+  if (portalNodes.length === 0) return base;
+  const triggerIndex = base.findIndex(isTrigger);
+  if (triggerIndex === -1) return [...base, ...portalNodes];
+  return [...base.slice(0, triggerIndex + 1), ...portalNodes, ...base.slice(triggerIndex + 1)];
+};
+
 const collectFocusable = (container: HTMLElement | null): HTMLElement[] => {
   if (!container) return [];
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+  const base = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
     (node) => node.getClientRects().length > 0,
   );
+  if (typeof document === 'undefined') return base;
+  const portal = document.querySelector<HTMLElement>(VOLUME_PORTAL_SELECTOR);
+  const portalNodes = portal
+    ? Array.from(portal.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (node) => node.getClientRects().length > 0,
+      )
+    : [];
+  return mergePortalFocusables(base, portalNodes, isVolumeTrigger);
 };
 
 const SLIDE_VARIANTS: Variants = {
@@ -173,6 +204,9 @@ export const InteractionDrawer: React.FC<InteractionDrawerProps> = ({ open, onOp
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // 音量浮层在捕获阶段已 preventDefault（详见 ChatPanel 的 handleVolumePopoverKeyDown），
+        // 这里就不再连带关闭抽屉：一次 Escape 只关浮层，再按一次才关抽屉。
+        if (event.defaultPrevented) return;
         event.preventDefault();
         onOpenChange(false);
         return;

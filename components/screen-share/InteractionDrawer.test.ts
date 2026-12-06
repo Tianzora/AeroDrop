@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   DRAWER_DISMISS_VELOCITY,
+  mergePortalFocusables,
   resolveDrawerMetrics,
   resolveInteractionPanelLayout,
   shouldDismissInteractionDrawer,
@@ -55,4 +56,30 @@ test('下拉关闭：超过 25% 高度或甩速超过阈值', () => {
   assert.equal(shouldDismissInteractionDrawer({ offsetY: height * 0.25 + 1, velocityY: 0, height }), true);
   assert.equal(shouldDismissInteractionDrawer({ offsetY: 0, velocityY: DRAWER_DISMISS_VELOCITY + 1, height }), true);
   assert.equal(shouldDismissInteractionDrawer({ offsetY: 0, velocityY: -800, height }), false);
+});
+
+test('音量浮层的可聚焦元素按视觉顺序并入 Tab 循环，排在「音量设置」按钮之后', () => {
+  const base = ['聊天tab', '语音tab', '音量设置', '静音', '离开语音'];
+  const portal = ['麦克风滑块', '对方音量滑块'];
+  const isTrigger = (node: string) => node === '音量设置';
+
+  // 浮层没打开（portal 为空）时原样返回，列表里自然没有它。
+  assert.deepEqual(mergePortalFocusables(base, [], isTrigger), base);
+  // 打开后：浮层两滑块紧跟在触发按钮之后，再接抽屉底部其余按钮，Tab 不会跑出模态。
+  assert.deepEqual(mergePortalFocusables(base, portal, isTrigger), [
+    '聊天tab',
+    '语音tab',
+    '音量设置',
+    '麦克风滑块',
+    '对方音量滑块',
+    '静音',
+    '离开语音',
+  ]);
+  // 找不到触发按钮时追加到末尾，保证仍落在循环内。
+  assert.deepEqual(mergePortalFocusables(['a', 'b'], portal, isTrigger), [
+    'a',
+    'b',
+    '麦克风滑块',
+    '对方音量滑块',
+  ]);
 });
