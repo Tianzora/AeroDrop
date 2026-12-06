@@ -961,7 +961,6 @@ const GooeyNav = ({
     >
       {frame && <span className={RIM} />}
       <div ref={stageRef} className="relative w-full max-w-full">
-        <canvas ref={canvasRef} className="pointer-events-none absolute left-0 top-0" aria-hidden="true" />
         <span
           ref={fallbackRef}
           className="pointer-events-none absolute left-0 top-0 hidden rounded-full bg-[var(--gn-pill)]"
@@ -970,6 +969,7 @@ const GooeyNav = ({
         <ul ref={listRef} className={LIST}>
           {labels(true)}
         </ul>
+        <canvas ref={canvasRef} className="pointer-events-none absolute left-0 top-0" aria-hidden="true" />
         <ul ref={overlayRef} className={OVERLAY} aria-hidden="true">
           {labels(false)}
         </ul>
