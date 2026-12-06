@@ -105,6 +105,37 @@ export const mergePortalFocusables = <T,>(
   return [...base.slice(0, triggerIndex + 1), ...portalNodes, ...base.slice(triggerIndex + 1)];
 };
 
+type FocusTarget = { focus: (options?: { preventScroll?: boolean }) => void };
+
+/**
+ * 抽屉完全接管 Tab：每次都 preventDefault，按我们自己算的顺序移动焦点。
+ * 合并了浮层元素后，列表顺序（浮层插在触发按钮后）和浏览器默认 Tab 的 DOM 顺序不一致，
+ * 只在「当前焦点 == 最后一项」时拦截会导致中间元素 Tab 直接跑出 dialog，所以这里统一自定目标。
+ * - 列表为空：落回 dialog 本身。
+ * - 当前焦点不在列表里：正向回第一项，反向落末项。
+ * - 否则在列表内按 ±1 环绕。
+ */
+export const handleDrawerTabKeyDown = (
+  event: Pick<KeyboardEvent, 'shiftKey' | 'preventDefault'>,
+  list: FocusTarget[],
+  current: FocusTarget | null,
+  fallback: FocusTarget | null,
+): void => {
+  event.preventDefault();
+  if (list.length === 0) {
+    fallback?.focus({ preventScroll: true });
+    return;
+  }
+  const index = current ? list.indexOf(current) : -1;
+  const next =
+    index === -1
+      ? event.shiftKey
+        ? list.length - 1
+        : 0
+      : (index + (event.shiftKey ? -1 : 1) + list.length) % list.length;
+  list[next].focus({ preventScroll: true });
+};
+
 const collectFocusable = (container: HTMLElement | null): HTMLElement[] => {
   if (!container) return [];
   const base = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
@@ -212,24 +243,12 @@ export const InteractionDrawer: React.FC<InteractionDrawerProps> = ({ open, onOp
         return;
       }
       if (event.key !== 'Tab') return;
-      const focusable = collectFocusable(dialog);
-      if (focusable.length === 0) {
-        event.preventDefault();
-        dialog?.focus({ preventScroll: true });
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const current = document.activeElement;
-      if (event.shiftKey) {
-        if (current === first || current === dialog) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (current === last) {
-        event.preventDefault();
-        first.focus();
-      }
+      handleDrawerTabKeyDown(
+        event,
+        collectFocusable(dialog),
+        document.activeElement as HTMLElement | null,
+        dialog,
+      );
     };
     document.addEventListener('keydown', handleKeyDown);
 

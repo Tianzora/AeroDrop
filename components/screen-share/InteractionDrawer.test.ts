@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   DRAWER_DISMISS_VELOCITY,
+  handleDrawerTabKeyDown,
   mergePortalFocusables,
   resolveDrawerMetrics,
   resolveInteractionPanelLayout,
@@ -82,4 +83,67 @@ test('音量浮层的可聚焦元素按视觉顺序并入 Tab 循环，排在「
     '麦克风滑块',
     '对方音量滑块',
   ]);
+});
+
+const makeFocusNode = (name: string) => ({
+  name,
+  focused: false,
+  focus() {
+    this.focused = true;
+  },
+});
+const makeTabEvent = (shiftKey = false) => ({
+  shiftKey,
+  defaultPrevented: false,
+  preventDefault() {
+    this.defaultPrevented = true;
+  },
+});
+
+test('抽屉完全接管 Tab：中间元素也 preventDefault 并落到列表下一项', () => {
+  const a = makeFocusNode('a');
+  const b = makeFocusNode('b');
+  const c = makeFocusNode('c');
+  const event = makeTabEvent(false);
+
+  handleDrawerTabKeyDown(event, [a, b, c], b, null);
+
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(b.focused, false);
+  assert.equal(c.focused, true);
+});
+
+test('抽屉完全接管 Tab：首项 Shift+Tab 落到末项', () => {
+  const a = makeFocusNode('a');
+  const b = makeFocusNode('b');
+  const c = makeFocusNode('c');
+  const event = makeTabEvent(true);
+
+  handleDrawerTabKeyDown(event, [a, b, c], a, null);
+
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(c.focused, true);
+  assert.equal(a.focused, false);
+});
+
+test('抽屉完全接管 Tab：activeElement 不在列表时 Tab 回第一项', () => {
+  const a = makeFocusNode('a');
+  const b = makeFocusNode('b');
+  const body = makeFocusNode('body');
+  const event = makeTabEvent(false);
+
+  handleDrawerTabKeyDown(event, [a, b], body, null);
+
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(a.focused, true);
+});
+
+test('抽屉完全接管 Tab：列表为空时落回 fallback 且仍 preventDefault', () => {
+  const dialog = makeFocusNode('dialog');
+  const event = makeTabEvent(false);
+
+  handleDrawerTabKeyDown(event, [], null, dialog);
+
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(dialog.focused, true);
 });
