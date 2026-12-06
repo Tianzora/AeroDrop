@@ -23,7 +23,7 @@ export function AppModeNav({ activeMode, onChange }: AppModeNavProps) {
   const activeIndex = Math.max(0, MODE_ORDER.indexOf(activeMode));
 
   return (
-    // 不设 z-index：canvas 的 z-30 需要越过 sticky header（z-20），overlay 再用 z-40 盖住 canvas。
+    // 不设 z-index：canvas 的 z-30 需要越过 sticky header（z-20）；文字列表 z-40 盖在 canvas 上。
     <div className="w-full max-w-xl mb-8 relative rounded-full shadow-card">
       <div className="bg-white p-1.5 rounded-full border border-slate-50">
         <GooeyNav
