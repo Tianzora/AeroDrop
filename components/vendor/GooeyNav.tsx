@@ -161,12 +161,10 @@ const ROOT = 'relative inline-flex max-w-full text-[length:var(--gn-font)] leadi
 const FRAMED =
   'rounded-full p-[var(--gn-pad)] backdrop-blur-[20px] backdrop-saturate-[1.6] [background:var(--gn-frame)] [box-shadow:var(--gn-frame-shadow)]';
 const LIST_BASE = 'm-0 flex w-full list-none flex-wrap gap-[var(--gn-gap)] p-0';
-const LIST = `relative ${LIST_BASE}`;
-const OVERLAY = `${LIST_BASE} pointer-events-none invisible absolute inset-0 z-40 text-[var(--gn-active-ink)]`;
+const LIST = `relative z-40 ${LIST_BASE}`;
 const LINK_BASE =
   'inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-full border-none bg-transparent px-[var(--gn-x)] py-[var(--gn-y)] [font-family:inherit] [font-size:inherit] [line-height:inherit] font-medium no-underline';
-const LINK = `${LINK_BASE} cursor-pointer text-[var(--gn-muted)] transition-colors duration-200 [-webkit-tap-highlight-color:transparent] group-data-[active]:text-[var(--gn-ink)] hover:text-[var(--gn-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gn-ink)]`;
-const GHOST = `${LINK_BASE} text-inherit`;
+const LINK = `${LINK_BASE} cursor-pointer text-[var(--gn-muted)] transition-none [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gn-ink)]`;
 const ICON = 'inline-flex flex-none [&_svg]:h-[1.15em] [&_svg]:w-[1.15em]';
 const RIM =
   'pointer-events-none absolute inset-0 rounded-[inherit] [box-shadow:inset_0_0_0_1px_var(--gn-frame-edge),inset_0_1px_0_var(--gn-frame-highlight)]';
@@ -360,12 +358,17 @@ const GooeyNav = ({
 }: GooeyNavProps) => {
   const [innerIndex, setInnerIndex] = useState(initialActiveIndex);
   const current = Math.min(Math.max(0, activeIndex ?? innerIndex), Math.max(0, items.length - 1));
+  const [litIndex, setLitIndex] = useState(current);
+  const litRef = useRef(litIndex);
+  litRef.current = litIndex;
+  const previousIndexRef = useRef(current);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  const overlayRef = useRef<HTMLUListElement>(null);
   const fallbackRef = useRef<HTMLSpanElement>(null);
   const engineRef = useRef<{ go: (index: number) => void; refresh: () => void } | null>(null);
+  const motionRef = useRef({ animated: false, animationTime });
+  motionRef.current.animationTime = animationTime;
   const indexRef = useRef(current);
   indexRef.current = current;
   const palette: GooeyTheme = theme === 'light' ? 'light' : 'dark';
@@ -397,13 +400,13 @@ const GooeyNav = ({
     const stage = stageRef.current;
     const canvas = canvasRef.current;
     const list = listRef.current;
-    const overlay = overlayRef.current;
     const fallback = fallbackRef.current;
-    if (!stage || !canvas || !list || !overlay || !fallback) return;
+    if (!stage || !canvas || !list || !fallback) return;
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
     const pipeline = gl ? build(gl) : null;
+    motionRef.current.animated = Boolean(pipeline) && !reduced;
     fallback.style.display = pipeline ? 'none' : 'block';
     canvas.style.display = pipeline ? 'block' : 'none';
 
@@ -576,9 +579,6 @@ const GooeyNav = ({
           tint: drop.tint
         });
       }
-
-      overlay.style.clipPath = 'none';
-      overlay.style.visibility = 'visible';
 
       if (!pipeline || !gl) {
         const box = shape(target, 1);
@@ -868,6 +868,7 @@ const GooeyNav = ({
         gl.deleteBuffer(pipeline.buffer);
         gl.deleteProgram(pipeline.program);
       }
+      motionRef.current.animated = false;
       engineRef.current = null;
     };
   }, [items.length]);
@@ -876,35 +877,52 @@ const GooeyNav = ({
     engineRef.current?.go(current);
   }, [current]);
 
+  // 文字只在液体真正盖住 / 离开它之后才换色；中途再次点击时清掉旧计时器，
+  // 以当前仍在白字的项作为源项重新排期，避免旧计时器把新目标提前染白。
+  useEffect(() => {
+    const previous = previousIndexRef.current;
+    previousIndexRef.current = current;
+    if (current === previous) return;
+    const motion = motionRef.current;
+    if (!motion.animated) {
+      setLitIndex(current);
+      return;
+    }
+    const lit = litRef.current;
+    const source = lit >= 0 ? lit : previous;
+    if (source === current) {
+      setLitIndex(current);
+      return;
+    }
+    if (lit >= 0) setLitIndex(lit);
+    const timers = [
+      window.setTimeout(
+        () => setLitIndex((value) => (value === source ? -1 : value)),
+        Math.round(motion.animationTime * 0.22)
+      ),
+      window.setTimeout(() => setLitIndex(current), Math.round(motion.animationTime * 0.55))
+    ];
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [current]);
+
   useEffect(() => {
     engineRef.current?.refresh();
   }, [pillColor, palette, gooeyness, size, frame]);
 
   const textColor = activeTextColor || contrastInk(pillRgb);
 
-  const labels = (interactive: boolean) =>
+  const labels = () =>
     items.map((item, index) => {
-      // 当前项的可视文字只由 overlay 的白字负责；基础层文字透明，避免 canvas 迟到时
-      // 深色字与白 ghost 叠成洗淡的灰字。ghost 自身仍用 --gn-active-ink 上色。
-      const content = (transparent: boolean) => {
-        const ink = transparent ? ' text-transparent' : '';
-        return (
-          <>
-            {item.icon && <span className={`${ICON}${ink}`}>{item.icon}</span>}
-            {item.label && <span className={transparent ? 'text-transparent' : undefined}>{item.label}</span>}
-          </>
-        );
-      };
-      if (!interactive) {
-        // clip-path 在祖先 transform 缩放后会错位；只渲染当前项的 ghost，其余槽位留空。
-        return (
-          <li key={index} className="flex flex-1">
-            {index === current && <span className={GHOST}>{content(false)}</span>}
-          </li>
-        );
-      }
+      const ink = index === litIndex ? textColor : 'var(--gn-muted)';
+      const content = (
+        <>
+          {item.icon && <span className={ICON}>{item.icon}</span>}
+          {item.label && <span>{item.label}</span>}
+        </>
+      );
       const shared = {
         className: LINK,
+        style: { color: ink },
         'aria-pressed': (index === current ? 'true' : 'false') as 'true' | 'false',
         'data-demo-mode': item.dataDemoMode,
         onClick: (event: ReactMouseEvent<HTMLElement>) => {
@@ -915,17 +933,17 @@ const GooeyNav = ({
       return (
         <li
           key={index}
-          className="group flex flex-1"
+          className="flex flex-1"
           data-gooey-index={index}
           data-active={index === current ? '' : undefined}
         >
           {item.href ? (
             <a href={item.href} {...shared}>
-              {content(index === current)}
+              {content}
             </a>
           ) : (
             <button type="button" {...shared}>
-              {content(index === current)}
+              {content}
             </button>
           )}
         </li>
@@ -953,12 +971,9 @@ const GooeyNav = ({
           aria-hidden="true"
         />
         <ul ref={listRef} className={LIST}>
-          {labels(true)}
+          {labels()}
         </ul>
         <canvas ref={canvasRef} className="pointer-events-none absolute left-0 top-0 z-30" aria-hidden="true" />
-        <ul ref={overlayRef} className={OVERLAY} aria-hidden="true">
-          {labels(false)}
-        </ul>
       </div>
     </nav>
   );
