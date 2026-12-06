@@ -8,9 +8,13 @@ import * as Collapsible from '@radix-ui/react-collapsible';
 import { toast } from 'sonner';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ChatPanel, type ChatPanelMessage } from './ChatPanel';
+import { InteractionDrawer, resolveInteractionPanelLayout, useIsMobileInteractionViewport } from './InteractionDrawer';
 import type { RoomVoiceApi } from '../../services/voice/useRoomVoice';
 import type { LocalProfile } from '../../services/profile/localProfile';
 import type { DisplayProfile } from '../../services/screenShare/peerProfile';
+
+/** 互动面板容器 id：「互动」按钮的 aria-controls、桌面浮层与窄屏抽屉共用。 */
+const INTERACTION_PANEL_ID = 'aerodrop-interaction';
 
 const SHARE_MODES = ['整个屏幕', '单个窗口', '浏览器标签'] as const;
 
@@ -470,6 +474,8 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
   // 互动卡（语音/聊天）默认折叠：进房后先收起，点标题条再展开；桌面端恒为展开的两栏。
   const [interactionOpen, setInteractionOpen] = useState(false);
   const showInteractionPanel = inRoomShell && interactionOpen;
+  const interactionTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const isMobileInteractionViewport = useIsMobileInteractionViewport();
 
   // 桌面端（>1260px 且右侧放得下）把互动面板做成贴着共享卡右缘的浮层：位置每次由
   // 共享卡实测 rect 决定，共享卡保持居中、尺寸不变，面板在它右侧新增，互不推挤也不遮挡；
@@ -504,6 +510,25 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
       window.removeEventListener('scroll', measureSidePanel, true);
     };
   }, [showInteractionPanel, measureSidePanel]);
+
+  // 三档布局：<640 底部抽屉（不占卡片文档流）；640–1260 卡内堆叠；>1260 贴卡片右缘浮层。
+  const interactionPanelLayout = resolveInteractionPanelLayout(
+    interactionPanelMode,
+    isMobileInteractionViewport,
+    sidePanelRect !== null,
+  );
+  const handleInteractionOpenChange = useCallback(
+    (open: boolean) => {
+      if (open) {
+        // 展开前同步量好共享卡 rect，浮层首帧即定位到右侧，避免先出现在下方再跳位。
+        measureSidePanel();
+      } else {
+        setSidePanelRect(null);
+      }
+      setInteractionOpen(open);
+    },
+    [measureSidePanel],
+  );
 
   const attachViewerVideo = useCallback(
     (element: HTMLVideoElement | null) => {
@@ -677,9 +702,10 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
     copyShareLink();
   }, [shareLink, copyShareLink]);
 
-  // 进房后默认只显示共享卡；点共享卡右上角「互动」按钮才展开右侧聊天/语音面板（窄屏上下堆叠）。
+  // 进房后默认只显示共享卡；点共享卡右上角「互动」按钮才展开聊天/语音面板：
+  // 窄屏（<640）为底部抽屉，中宽在卡内堆叠，>1260 是右侧浮层。
   // 落地页/未进房时只保留单列共享卡；互动面板由 inRoomShell 门控。
-  const chatPanelEl = (
+  const renderChatPanel = (chrome: 'card' | 'bare') => (
     <ChatPanel
       role={chat.role}
       connected={chat.connected}
@@ -690,8 +716,10 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
       localProfile={localProfile}
       peerProfiles={peerProfiles}
       voice={voice}
+      chrome={chrome}
     />
   );
+  const chatPanelEl = renderChatPanel('card');
 
   // 共享状态贯穿卡片头部与实时链接条：共享中把观众数/时长收进标题区，链接条只保留操作。
   const showShareMeta = isSharing || sharePaused;
@@ -821,22 +849,15 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
           一个 Trigger 同时承担展开/收起，状态经 onOpenChange 同步 interactionOpen。 */}
       <Collapsible.Root
         open={showInteractionPanel}
-        onOpenChange={(open) => {
-          if (open) {
-            // 展开前同步量好共享卡 rect，面板首帧即定位到右侧浮层，避免先出现在下方再跳位。
-            measureSidePanel();
-          } else {
-            setSidePanelRect(null);
-          }
-          setInteractionOpen(open);
-        }}
+        onOpenChange={handleInteractionOpenChange}
         asChild
       >
       {/* 布局要点：共享卡固定 max-w-xl（576px）且始终居中——与上方「发送/接收/共享」分段控件
           左右对齐；互动面板在桌面端（>1260px）是贴在共享卡右缘的 fixed 浮层（portal 到 body），
-          不参与文档流、不挤压共享卡，因此两态共享卡的 x/width/常规高度保持一致；异常长内容时共享卡随内容增高、不内滚，浮层高度跟随卡片高度。窄屏（放不下时）回退为堆叠在卡片下方。 */}
+          不参与文档流、不挤压共享卡，因此两态共享卡的 x/width/常规高度保持一致；异常长内容时共享卡随内容增高、不内滚，浮层高度跟随卡片高度。
+          窄屏（<640）改为底部抽屉（同样不占文档流），640–1260 回退为堆叠在卡片下方。 */}
       <div className="mx-auto flex w-full flex-col items-center gap-4">
-        <div ref={cardRef} className={`w-full max-w-xl min-w-0 shrink-0 flex flex-col bg-white rounded-card shadow-[0_8px_24px_rgba(15,23,42,0.06)] border border-slate-100 transition-colors motion-base animate-slide-up p-5 sm:p-6 min-h-[512px] sm:min-h-[560px]`}>
+        <div ref={cardRef} className={`w-full max-w-xl min-w-0 shrink-0 flex flex-col bg-white rounded-card shadow-[0_8px_24px_rgba(15,23,42,0.06)] border border-slate-100 transition-colors motion-base animate-slide-up p-5 sm:p-6 min-h-0 sm:min-h-[560px]`}>
         {/* 卡片头部：未进房时保持居中引导；进房后压成单行工具条，标题右侧直接承载
             共享状态、观众数与时长，避免再单独占一块状态区。 */}
         <div className={inRoomShell ? 'relative mb-6 flex min-h-12 items-center justify-between gap-3 text-left' : 'relative mb-5 text-center'}>
@@ -904,8 +925,9 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
           )}
           {inRoomShell && (
             <Collapsible.Trigger
+              ref={interactionTriggerRef}
               type="button"
-              aria-controls="aerodrop-interaction"
+              aria-controls={INTERACTION_PANEL_ID}
               className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium transition-colors motion-fast focus-visible:outline-none focus-visible:ring-2 ${
                 interactionOpen
                   ? 'border-brand-200 bg-brand-50 text-brand-600 hover:bg-brand-100 focus-visible:ring-brand-300'
@@ -1564,24 +1586,36 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
         {/* 桌面端（>1260px）互动面板为贴在共享卡右缘的 fixed 浮层（portal 到 body，脱离被
             transform 的祖先产生的包含块，才能真正按视口定位而不遮挡卡片）；top/height 跟随
             共享卡实测 rect，所以与共享卡等高、展开/收起共享卡尺寸与位置零变化。
-            窄屏（放不下）回退为普通块堆叠在共享卡下方。 */}
+            640–1260 回退为普通块堆叠在共享卡下方；<640 走底部抽屉（InteractionDrawer 自建 portal）。 */}
         {inRoomShell &&
-          (interactionPanelMode !== 'inline' && sidePanelRect && typeof document !== 'undefined'
-            ? createPortal(
-                <Collapsible.Content
-                  id="aerodrop-interaction"
-                  className="fixed z-40 flex min-h-0 flex-col"
-                  style={{ top: sidePanelRect.top, left: sidePanelRect.left, height: sidePanelRect.height, width: sidePanelRect.width }}
-                >
-                  {chatPanelEl}
-                </Collapsible.Content>,
-                document.body
-              )
-            : (
-                <Collapsible.Content id="aerodrop-interaction" className="flex min-h-0 w-full max-w-xl min-w-0 flex-col">
-                  {chatPanelEl}
-                </Collapsible.Content>
-              ))}
+          interactionPanelLayout === 'floating' &&
+          sidePanelRect &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <Collapsible.Content
+              id={INTERACTION_PANEL_ID}
+              className="fixed z-40 flex min-h-0 flex-col"
+              style={{ top: sidePanelRect.top, left: sidePanelRect.left, height: sidePanelRect.height, width: sidePanelRect.width }}
+            >
+              {chatPanelEl}
+            </Collapsible.Content>,
+            document.body
+          )}
+        {inRoomShell && interactionPanelLayout === 'inline' && (
+          <Collapsible.Content id={INTERACTION_PANEL_ID} className="flex min-h-0 w-full max-w-xl min-w-0 flex-col">
+            {chatPanelEl}
+          </Collapsible.Content>
+        )}
+        {inRoomShell && interactionPanelLayout === 'drawer' && (
+          <InteractionDrawer
+            open={showInteractionPanel}
+            onOpenChange={handleInteractionOpenChange}
+            id={INTERACTION_PANEL_ID}
+            returnFocusRef={interactionTriggerRef}
+          >
+            {renderChatPanel('bare')}
+          </InteractionDrawer>
+        )}
       </div>
       </Collapsible.Root>
       <ConfirmDialog

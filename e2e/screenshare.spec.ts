@@ -1266,9 +1266,20 @@ test.describe('screen share', () => {
         timeout: 10_000,
       });
 
-      // 对端音量 0–200% 可调。
-      await page.getByLabel('对方音量').fill('150');
-      await expect(page.getByText('150%', { exact: true })).toBeVisible();
+      // 对端音量 0–200% 可调：v2 起「对方音量」滑块收进了「音量设置」浮层，默认不在 DOM，
+      // 先点开浮层再取滑块。WakeSlider 是 role=slider 的自绘条，用键盘逐档调整
+      // （默认 100%，每次 ArrowRight 加一档 step=10），标题行的 % 徽标跟着更新。
+      await voicePanel.getByRole('button', { name: '音量设置' }).click();
+      const volumeSlider = page.getByRole('slider', { name: '对方音量' });
+      await expect(volumeSlider).toBeVisible();
+      await volumeSlider.focus();
+      for (let v = 110; v <= 150; v += 10) {
+        await volumeSlider.press('ArrowRight');
+        await expect(page.getByText(`${v}%`, { exact: true })).toBeVisible();
+      }
+      // 关掉浮层，避免它挡住下方「停止共享」按钮的点击。
+      await page.keyboard.press('Escape');
+      await expect(volumeSlider).toBeHidden();
 
       // 停共享/重开共享期间，语音与聊天连接都必须在。
       await page.getByRole('button', { name: '停止共享' }).click();
