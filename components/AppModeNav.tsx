@@ -23,8 +23,8 @@ export function AppModeNav({ activeMode, onChange }: AppModeNavProps) {
   const activeIndex = Math.max(0, MODE_ORDER.indexOf(activeMode));
 
   return (
-    <div className="w-full max-w-xl mb-8 relative z-10">
-      <div className="bg-white p-1.5 rounded-full shadow-card border border-slate-50 overflow-hidden">
+    <div className="w-full max-w-xl mb-8 relative z-10 rounded-full shadow-card">
+      <div className="bg-white p-1.5 rounded-full border border-slate-50">
         <GooeyNav
           items={NAV_ITEMS}
           activeIndex={activeIndex}

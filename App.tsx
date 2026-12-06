@@ -656,7 +656,7 @@ const App: React.FC<{ demo?: AppDemoOptions }> = ({ demo }) => {
       )}
 
       <main
-        className="flex-1 flex flex-col items-center justify-start pt-4 md:pt-8 pb-8 px-3 md:px-4 w-full max-w-5xl mx-auto overflow-hidden"
+        className="flex-1 flex flex-col items-center justify-start pt-4 md:pt-8 pb-8 px-3 md:px-4 w-full max-w-5xl mx-auto overflow-x-clip"
         // 允许纵向滚动与缩放，横向手势留给下面的 pointer 监听（浏览器就不会把横向拖动
         // 当成自己的手势而发 pointercancel）；视频控件、输入框等见 SWIPE_IGNORE_SELECTOR。
         style={{ touchAction: 'pan-y pinch-zoom' }}
