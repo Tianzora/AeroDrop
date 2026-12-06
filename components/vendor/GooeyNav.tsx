@@ -424,21 +424,24 @@ const GooeyNav = ({
     const tailData = new Float32Array(MAX_DROPS * 2);
     const tintData = new Float32Array(MAX_DROPS * 3);
     let raf = 0;
+    let syncRaf = 0;
     let last = 0;
     let disposed = false;
 
     const measure = (): void => {
       const box = stage.getBoundingClientRect();
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const scale = stage.clientWidth ? box.width / stage.clientWidth : 1;
+      const s = scale > 0 ? scale : 1;
       view.width = box.width;
       view.height = box.height;
       const outerWidth = box.width + MARGIN * 2;
       const outerHeight = box.height + MARGIN * 2;
       Object.assign(canvas.style, {
-        left: `${-MARGIN}px`,
-        top: `${-MARGIN}px`,
-        width: `${outerWidth}px`,
-        height: `${outerHeight}px`
+        left: `${-MARGIN / s}px`,
+        top: `${-MARGIN / s}px`,
+        width: `${outerWidth / s}px`,
+        height: `${outerHeight / s}px`
       });
       const width = Math.max(1, Math.round(outerWidth * ratio));
       const height = Math.max(1, Math.round(outerHeight * ratio));
@@ -450,6 +453,21 @@ const GooeyNav = ({
         const rect = item.getBoundingClientRect();
         return { x: rect.left - box.left, y: rect.top - box.top, w: rect.width, h: rect.height };
       });
+
+      // 祖先节点的 transform 可能还在过渡（演示台会从初始 scale 过渡到 fitScale），
+      // 而 ResizeObserver 只看布局尺寸、看不到 transform 变化；等缩放稳定后补测一次。
+      cancelAnimationFrame(syncRaf);
+      const measuredWidth = box.width;
+      let attempts = 0;
+      const syncScale = (): void => {
+        if (disposed || attempts++ > 60) return;
+        if (Math.abs(stage.getBoundingClientRect().width - measuredWidth) > 0.25) {
+          measure();
+          return;
+        }
+        syncRaf = requestAnimationFrame(syncScale);
+      };
+      syncRaf = requestAnimationFrame(syncScale);
     };
 
     const trace = (boxes: Box[], blobs: Blob[], smooth: number): string => {
@@ -862,6 +880,7 @@ const GooeyNav = ({
     return () => {
       disposed = true;
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(syncRaf);
       resizeObserver.disconnect();
       list.removeEventListener('pointerover', onOver);
       list.removeEventListener('pointerleave', onLeave);
