@@ -37,6 +37,12 @@ export function AppModeNav({ activeMode, onChange }: AppModeNavProps) {
           activeTextColor="#fff"
           frame={false}
           size="md"
+          animationTime={520}
+          particleCount={6}
+          timeVariance={200}
+          spread={28}
+          gooeyness={0.35}
+          wobble={0.35}
           className="w-full"
           style={{ '--gn-y': '13.6px' } as CSSProperties}
         />
