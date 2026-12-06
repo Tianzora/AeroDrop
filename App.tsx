@@ -3,7 +3,8 @@ import { flushSync } from 'react-dom';
 import { Sender } from './components/Sender';
 import { Receiver } from './components/Receiver';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { Send, Inbox, Monitor, Package, ShieldAlert, X, ChevronDown } from 'lucide-react';
+import { AppModeNav } from './components/AppModeNav';
+import { Package, ShieldAlert, X, ChevronDown } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { ScreenShare } from './components/ScreenShare';
 import { ProfileMenu } from './components/profile/ProfileMenu';
@@ -665,56 +666,7 @@ const App: React.FC<{ demo?: AppDemoOptions }> = ({ demo }) => {
         onPointerCancel={handleSwipePointerCancel}
       >
 
-        <div className="w-full max-w-xl mb-8 relative z-10">
-            <div className="bg-white p-1.5 rounded-full grid grid-cols-3 relative shadow-card border border-slate-50">
-              <div
-                  className="motion-move absolute top-1.5 left-1.5 bottom-1.5 w-[calc((100%-0.75rem)/3)] rounded-full bg-brand-600 shadow-sm ring-1 ring-brand-700/10"
-                  style={{
-                    transform: `translateX(${activeMode === 'send' ? '0%' : activeMode === 'receive' ? '100%' : '200%'})`,
-                  }}
-              ></div>
-
-              <button
-                onClick={() => changeMode('send')}
-                aria-pressed={activeMode === 'send'}
-                data-demo-mode="send"
-                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
-                  activeMode === 'send'
-                    ? 'text-white'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                <Send size={18} className={`transition-transform motion-base ${activeMode === 'send' ? 'scale-110' : ''}`} />
-                发送
-              </button>
-              <button
-                onClick={() => changeMode('receive')}
-                aria-pressed={activeMode === 'receive'}
-                data-demo-mode="receive"
-                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
-                  activeMode === 'receive'
-                    ? 'text-white'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                <Inbox size={18} className={`transition-transform motion-base ${activeMode === 'receive' ? 'scale-110' : ''}`} />
-                接收
-              </button>
-              <button
-                onClick={() => changeMode('screen')}
-                aria-pressed={activeMode === 'screen'}
-                data-demo-mode="screen"
-                className={`relative z-10 flex items-center justify-center gap-2 px-3 py-3 rounded-full text-sm font-semibold transition-[color] motion-fast whitespace-nowrap ${
-                  activeMode === 'screen'
-                    ? 'text-white'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                <Monitor size={18} className={`transition-transform motion-base ${activeMode === 'screen' ? 'scale-110' : ''}`} />
-                共享
-              </button>
-            </div>
-        </div>
+        <AppModeNav activeMode={activeMode} onChange={changeMode} />
 
         <div className="w-full flex-1 flex flex-col">
           <div className="flex-1" style={{ perspective: 1400 }}>
