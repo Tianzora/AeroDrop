@@ -700,7 +700,7 @@ const App: React.FC<{ demo?: AppDemoOptions }> = ({ demo }) => {
           </div>
         </div>
         
-        <div className="mt-8 text-center max-w-md mx-auto space-y-2 pb-4 md:pb-0">
+        <div className="mt-8 text-center max-w-md mx-auto space-y-2 pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-0">
           <p className="text-xs text-slate-500">
             Powered by WebRTC.
           </p>
