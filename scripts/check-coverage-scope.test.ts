@@ -53,7 +53,10 @@ test('--self-test 校验解析、判定、白名单预算与理由规则', () =>
 // 门禁。这条测试直接读 workflow，确保两个 scope 都真的被调用，且浏览器用例排在
 // verify 之后（单测/类型检查挂了不必再烧一个 runner）。
 test('CI 里两个 scope 的守卫都被执行，浏览器用例排在 verify 之后', () => {
-  const workflow = readFileSync(path.resolve('.github/workflows/ci.yml'), 'utf8');
+  const workflow = readFileSync(path.resolve('.github/workflows/ci.yml'), 'utf8').replace(
+    /\r\n/g,
+    '\n'
+  );
 
   assert.match(workflow, /check-coverage-scope\.mjs --scope=services/);
   assert.match(workflow, /check-coverage-scope\.mjs --scope=components/);

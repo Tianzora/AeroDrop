@@ -14,7 +14,8 @@ import { join } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 
-const readText = (relativePath: string): string => readFileSync(join(ROOT, relativePath), 'utf8');
+const readText = (relativePath: string): string =>
+  readFileSync(join(ROOT, relativePath), 'utf8').replace(/\r\n/g, '\n');
 
 const trackedSources = (): string[] =>
   execFileSync('git', ['ls-files', 'services', 'src', 'components'], { cwd: ROOT, encoding: 'utf8' })

@@ -15,7 +15,10 @@ import { collectTestFiles } from './node-test-args.mjs';
 // 刻意不看取值 —— `continue-on-error: ${{ true }}`、`if: ${{ 1 == 2 }}` 与字面量
 // `if: false` 是完全一样的后果，按字面量匹配只会挡住最笨的那一种写法。
 const ROOT = join(import.meta.dirname, '..');
-const read = (file: string): string => readFileSync(join(ROOT, file), 'utf8');
+// Windows 工作区检出的是 CRLF；断言字符串都按 LF 书写，读入时先归一，否则
+// 「文件内容包含某段多行片段」会在本地无端变红（CI 的 Linux 检出是 LF）。
+const read = (file: string): string =>
+  readFileSync(join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 
 const packageJson = JSON.parse(read('package.json')) as {
   scripts: Record<string, string>;

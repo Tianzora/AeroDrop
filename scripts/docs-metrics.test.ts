@@ -10,7 +10,8 @@ import test from 'node:test';
 // 所以这条测试是毫秒级）：文件数、例外数、白名单行数、总行数、占比、组件行数上限里的
 // 「行数」都必须是算出来的，不是抄来的。
 const ROOT = path.resolve(import.meta.dirname, '..');
-const read = (file: string): string => readFileSync(path.join(ROOT, file), 'utf8');
+const read = (file: string): string =>
+  readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 const lineCount = (file: string): number => read(file).split('\n').length - 1;
 
 type ScopeMetrics = {
