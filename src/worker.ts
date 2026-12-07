@@ -93,7 +93,10 @@ import {
 } from '../services/signaling/sessionStore';
 import { assessNetworkRisk, type NetworkRiskReason } from '../services/signaling/networkRisk';
 import { applyResponsePolicies } from '../services/signaling/httpPolicy';
-import { isAllowedSameOriginRequest } from '../services/signaling/httpOriginPolicy';
+import {
+  isAllowedSameOriginRequest,
+  isAllowedSameOriginWriteRequest,
+} from '../services/signaling/httpOriginPolicy';
 import { readShareCodeBody } from '../services/signaling/shareCodeBody';
 import {
   parsePositiveInt,
@@ -640,7 +643,7 @@ const readStoreJson = async (response: Response): Promise<unknown | null> => {
 };
 
 const handleShareCodeCreate = async (request: Request, env: Env): Promise<Response> => {
-  if (!isAllowedSameOriginRequest(request)) {
+  if (!isAllowedSameOriginWriteRequest(request)) {
     return shareCodeJson({ error: 'Forbidden' }, 403);
   }
   if (request.method !== 'POST') {
@@ -747,7 +750,7 @@ const handleShareCodeCredentialAction = async (
   rawCode: string,
   op: 'revoke' | 'resume'
 ): Promise<Response> => {
-  if (!isAllowedSameOriginRequest(request)) {
+  if (!isAllowedSameOriginWriteRequest(request)) {
     return shareCodeJson({ error: 'Forbidden' }, 403);
   }
   if (request.method !== 'POST') {

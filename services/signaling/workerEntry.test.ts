@@ -435,6 +435,34 @@ test('/api/share-code：跨站 Origin 403；凭证不匹配 revoke 也是 403（
   assert.equal((await revoked.json() as { revoked: boolean }).revoked, true);
 });
 
+test('/api/share-code：same-site 写请求被拒，读请求的同源门保持现状', async () => {
+  const entry = await createEntry();
+
+  // 写入口（创建）：只有 Sec-Fetch-Site: same-site、无 Origin/Referer → 403。
+  const sameSiteWrite = await entry.call(
+    request('/api/share-code', {
+      method: 'POST',
+      origin: null,
+      headers: {
+        [CF_IP_HEADER]: '203.0.113.32',
+        'Content-Type': 'application/json',
+        'Sec-Fetch-Site': 'same-site',
+      },
+      body: JSON.stringify({ peerId: 'ENTRYSHARE02', secretHash: 'a'.repeat(64) }),
+    })
+  );
+  assert.equal(sameSiteWrite.status, 403);
+
+  // 读路径（lookup）仍接受 same-site 兜底：穿过同源门后是 404（未知码），不是 403。
+  const sameSiteRead = await entry.call(
+    request('/api/share-code?code=123456', {
+      origin: null,
+      headers: { [CF_IP_HEADER]: '203.0.113.33', 'Sec-Fetch-Site': 'same-site' },
+    })
+  );
+  assert.equal(sameSiteRead.status, 404);
+});
+
 test('/api/share-code：未知码 404、格式非法 400（按现状断言，不改语义）', async () => {
   const entry = await createEntry();
   const ip = { [CF_IP_HEADER]: '203.0.113.40' };
