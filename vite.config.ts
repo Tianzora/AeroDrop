@@ -52,7 +52,7 @@ export default defineConfig(({ mode }) => ({
     target: 'esnext',
     minify: 'oxc',
     cssCodeSplit: true,
-    chunkSizeWarningLimit: 1000,
+    chunkSizeWarningLimit: 500,
     // 演示调试台是独立入口：只有 --mode demo 才构建 demo.html，产物落到 dist-demo。
     // 生产构建（mode=production）仍只产出 index.html，物理上不引用任何 demo/** 代码。
     outDir: mode === 'demo' ? 'dist-demo' : 'dist',

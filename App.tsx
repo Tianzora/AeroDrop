@@ -1,12 +1,9 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { flushSync } from 'react-dom';
-import { Sender } from './components/Sender';
-import { Receiver } from './components/Receiver';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppModeNav } from './components/AppModeNav';
 import { Package, ShieldAlert, X, ChevronDown } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
-import { ScreenShare } from './components/ScreenShare';
 import { ProfileMenu } from './components/profile/ProfileMenu';
 import { AppNotification } from './types';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
@@ -23,6 +20,12 @@ import { writeScreenShareViewSession } from './services/screenShareViewerSession
 import { MODE_ORDER, resolveSwipeTarget, SwipeTracker } from './services/swipeNavigation';
 import { useReducedMotion } from 'motion/react';
 import { logDebug } from './services/diagnostics';
+
+// 首屏只加载当前模式：三个视图各自成 chunk，切换模式时按需拉取，避免不同模式的
+// 传输/共享依赖在首屏一次解析。具名导出需要改写成 lazy 需要的 default 形状。
+const Sender = lazy(() => import('./components/Sender').then((module) => ({ default: module.Sender })));
+const Receiver = lazy(() => import('./components/Receiver').then((module) => ({ default: module.Receiver })));
+const ScreenShare = lazy(() => import('./components/ScreenShare').then((module) => ({ default: module.ScreenShare })));
 
 type IdleCapableWindow = Window & {
   cancelIdleCallback?: (handle: number) => void;
@@ -672,29 +675,32 @@ const App: React.FC<{ demo?: AppDemoOptions }> = ({ demo }) => {
           <div className="flex-1" style={{ perspective: 1400 }}>
             <ErrorBoundary>
               <div ref={panelRef} className="h-full" style={{ transformOrigin: '50% 50%' }}>
-                {mode === 'send' && (
-                  <Sender
-                    onNotification={addNotification}
-                    deviceName={deviceName}
-                    onBusyChange={setSendBusy}
-                  />
-                )}
-                {mode === 'receive' && (
-                  <Receiver
-                    initialCode={initialCode}
-                    onNotification={addNotification}
-                    deviceName={deviceName}
-                    onBusyChange={setReceiveBusy}
-                  />
-                )}
-                {mode === 'screen' && (
-                  <ScreenShare
-                    initialViewId={initialViewId}
-                    onNotification={addNotification}
-                    onBusyChange={setScreenBusy}
-                    interactionPanelMode={demo?.interactionPanelMode}
-                  />
-                )}
+                {/* 模式视图按需加载；fallback 与视图容器同高且无文案，避免切模式时布局跳动。 */}
+                <Suspense fallback={<div className="h-full" aria-hidden="true" />}>
+                  {mode === 'send' && (
+                    <Sender
+                      onNotification={addNotification}
+                      deviceName={deviceName}
+                      onBusyChange={setSendBusy}
+                    />
+                  )}
+                  {mode === 'receive' && (
+                    <Receiver
+                      initialCode={initialCode}
+                      onNotification={addNotification}
+                      deviceName={deviceName}
+                      onBusyChange={setReceiveBusy}
+                    />
+                  )}
+                  {mode === 'screen' && (
+                    <ScreenShare
+                      initialViewId={initialViewId}
+                      onNotification={addNotification}
+                      onBusyChange={setScreenBusy}
+                      interactionPanelMode={demo?.interactionPanelMode}
+                    />
+                  )}
+                </Suspense>
               </div>
             </ErrorBoundary>
           </div>
