@@ -1515,13 +1515,20 @@ export class SignalingHub extends DurableObject<Env> {
           this.ctx.waitUntil(this.renewSignalingSessionSlot(activeSlotId));
         }
       }
-      ws.send(
-        JSON.stringify({
-          type: 'pong',
-          ts: payload.ts,
-          sourcePeerId: this.peerBySocket.get(ws) || undefined,
-        } satisfies SignalingEnvelope)
-      );
+      // socket 可能刚在续期 await 期间关闭：此时 send 会同步抛未处理异常。
+      if (ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(
+            JSON.stringify({
+              type: 'pong',
+              ts: payload.ts,
+              sourcePeerId: this.peerBySocket.get(ws) || undefined,
+            } satisfies SignalingEnvelope)
+          );
+        } catch {
+          // The peer may already be closed.
+        }
+      }
       return;
     }
 

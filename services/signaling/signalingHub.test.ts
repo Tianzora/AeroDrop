@@ -658,6 +658,38 @@ test('shard 0 的会话槽位：关闭释放自己的槽位，ping 的续期按 
   }
 });
 
+test('ping 的 pong 投递失败：send 抛错被吞掉，不冒泡成未处理 rejection', async () => {
+  const { hub, settle } = await createHub({});
+  const socket = serverOf((await upgrade(hub, 'peerId=AERO-PONGFAIL', '203.0.113.53')).webSocket);
+  assert.equal(socket.lastMessage()?.type, 'registered');
+
+  FakeSocket.failSend = (data) => data.includes('"type":"pong"');
+  try {
+    // 若 pong 的 send 未捕获，这里会 reject，用例直接变红。
+    await sendFrame(hub, socket, { type: 'ping', ts: 21 });
+  } finally {
+    FakeSocket.failSend = null;
+  }
+  await settle();
+  assert.equal(
+    socket.messages().some((message) => message.type === 'pong'),
+    false,
+    'send 失败时不应记录一条 pong'
+  );
+});
+
+test('socket 已关闭时的 ping：不发送 pong，也不抛错', async () => {
+  const { hub, settle } = await createHub({});
+  const socket = serverOf((await upgrade(hub, 'peerId=AERO-PONGCLSD', '203.0.113.52')).webSocket);
+  assert.equal(socket.lastMessage()?.type, 'registered');
+
+  const before = socket.messages().length;
+  socket.readyState = 3;
+  await sendFrame(hub, socket, { type: 'ping', ts: 22 });
+  await settle();
+  assert.equal(socket.messages().length, before, '关闭的 socket 不应再收到 pong');
+});
+
 test('跨片投递：本片直投不走 RPC；目标片 5xx / 未命中回 peer-unavailable 并记指标', async () => {
   let nextRpc: RpcResult = { status: 500, body: { delivered: false } };
   const { hub, settle, rpcCalls, metrics } = await createHub({
