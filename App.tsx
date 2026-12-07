@@ -571,7 +571,11 @@ const App: React.FC<{ demo?: AppDemoOptions }> = ({ demo }) => {
           而不是让状态栏区域露出页面底色。 */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20 pt-[env(safe-area-inset-top)] transition-colors motion-base">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3 cursor-pointer" onClick={() => changeMode('send')}>
+          <button
+            type="button"
+            className="flex items-center gap-3 cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
+            onClick={() => changeMode('send')}
+          >
             <div className="bg-brand-600 p-1.5 md:p-2 rounded-xl text-white shadow-sm">
               <Package size={20} className="md:w-6 md:h-6" />
             </div>
@@ -581,7 +585,7 @@ const App: React.FC<{ demo?: AppDemoOptions }> = ({ demo }) => {
                 @Tian
               </span>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-2">
             {showRiskBanner && (
