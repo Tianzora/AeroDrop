@@ -24,9 +24,28 @@ export async function resolve(specifier, context, nextResolve) {
 // `.css` 导入只在 Vite/浏览器构建里生效；Node 直跑 TSX 时它仅供副作用，
 // 这里短路成空模块，避免默认加载器抛 ERR_UNKNOWN_FILE_EXTENSION。
 // 组件测试只断言 DOM 结构，不关心样式表产物。
+//
+// `import.meta.env` 同理：它由 Vite 注入，tsx 直跑时是 undefined，读取 `.DEV`
+// 会抛 TypeError。Sender 在组件体内读它，导致整个组件在 Node 里无法被测试加载。
+// 这里统一替换成 `globalThis.__AERODROP_TEST_VITE_ENV__`（默认 { DEV: false }），
+// 与 Vite 生产构建的取值一致；测试需要时可以显式覆盖。
+const VITE_ENV_PATTERN = /import\.meta\.env\b/g;
+const VITE_ENV_SHIM = '(globalThis.__AERODROP_TEST_VITE_ENV__ ??= { DEV: false })';
+
 export async function load(url, context, nextLoad) {
   if (url.endsWith('.css')) {
     return { format: 'module', source: '', shortCircuit: true };
   }
-  return nextLoad(url, context);
+  const result = await nextLoad(url, context);
+  const source = result.source instanceof Uint8Array
+    ? new TextDecoder().decode(result.source)
+    : result.source;
+  if (
+    typeof source === 'string' &&
+    !url.includes('/node_modules/') &&
+    source.includes('import.meta.env')
+  ) {
+    return { ...result, source: source.replace(VITE_ENV_PATTERN, VITE_ENV_SHIM) };
+  }
+  return result;
 }

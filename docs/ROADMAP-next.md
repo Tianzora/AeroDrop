@@ -251,7 +251,7 @@ WS 凭证移出 URL query（`Sec-WebSocket-Protocol`）、读路径不再写库�
 
 ## 阶段 19：UI 设计体系（2026-11-27）
 
-对应 `docs/design-scale-out.md` §8.21 的本轮实测。
+对应 `docs/design-scale-out.md` §8.23 的本轮实测（门槛整改见 §8.22）。
 
 目标：先把现有 UI 沉淀为可执行的设计框架，再据此做视觉优化，避免逐组件试色。
 
@@ -264,7 +264,7 @@ WS 凭证移出 URL query（`Sec-WebSocket-Protocol`）、读路径不再写库�
 
 ## 阶段 20：前端审计修复（2026-12-07）
 
-对应 `docs/design-scale-out.md` §8.22 的本轮实测。
+对应 `docs/design-scale-out.md` §8.23 的本轮实测（门槛整改见 §8.22）。
 
 目标：修掉审计报告里的可访问性与首屏体积问题，不触碰信令与传输契约。
 

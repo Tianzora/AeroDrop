@@ -10,13 +10,14 @@ import test from 'node:test';
 const ROOT = join(import.meta.dirname, '..');
 
 const countTests = (file: string): number => {
-  const source = readFileSync(join(ROOT, file), 'utf8');
+const source = readFileSync(join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
   // 顶层用例（product-transfer）与 describe 内的用例（screenshare）都算，缩进深度不限：
   // 旧正则只认 0–2 空格，往 describe 里挪一层（4 空格）就会少数一条而测试仍然绿。
   return source.match(/^[ 	]*test\(/gm)?.length ?? 0;
 };
 
-const readRepoFile = (file: string): string => readFileSync(join(ROOT, file), 'utf8');
+const readRepoFile = (file: string): string =>
+  readFileSync(join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 
 const referencedCounts = (source: string, pattern: RegExp): number[] =>
   Array.from(source.matchAll(pattern), (match) => Number(match[1]));

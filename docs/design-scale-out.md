@@ -1,10 +1,10 @@
 # 规模化设计：信令分片与屏幕共享 SFU 演进
 
 状态: 设计文档 + 95 分加固记录（§8.x 是逐轮只读复评的「缺口 → 修法 → 验证」快照）
-基线: 设计部分 `main @ a1cd000`；加固记录的现状见 §8.22 末尾的本轮实测
+基线: 设计部分 `main @ a1cd000`；加固记录的现状见 §8.23 末尾的本轮实测
 范围: 信令 Durable Object 分片、屏幕共享 mesh → SFU 的适配层与切换时机、TURN 成本模型、明确不做项；以及 95 分循环中各轮复评的整改记录。
 
-阅读指引：§1–§7 是设计与证据（基线 `a1cd000`，行号按该基线）；§8.1–§8.22 是逐轮复评快照，**历史小节冻结不再改**，其中的覆盖率/文件数等数字属于当轮快照，当前值一律以 §8.22 末尾的「本轮实测」为准（`scripts/docs-metrics.test.ts` 与 `scripts/docs-current-pointer.test.ts` 机械保证这一点）。
+阅读指引：§1–§7 是设计与证据（基线 `a1cd000`，行号按该基线）；§8.1–§8.23 是逐轮复评快照，**历史小节冻结不再改**，其中的覆盖率/文件数等数字属于当轮快照，当前值一律以 §8.23 末尾的「本轮实测」为准（`scripts/docs-metrics.test.ts` 与 `scripts/docs-current-pointer.test.ts` 机械保证这一点）。
 
 本文件只回答三件事：现在的天花板在哪（有代码证据）、两条演进路线各自要动什么、按什么顺序落地以及怎么回滚。
 
@@ -407,7 +407,7 @@ P1/P2/P3 与 P4/P5 是两条互不依赖的线，可以并行，但不要在同�
 
 ### 8.7 第五轮复评后的补齐（2026-11-14，复评基线 93 / 88 / 89）
 
-> 数字说明：§8.4–§8.12 里的覆盖率、文件数、行数与用例数都是各轮**当时的快照**；`src/worker.ts` 的覆盖率、组件/服务文件数等会随后续提交变化，当前实测一律以 §8.22 末尾为准。
+> 数字说明：§8.4–§8.12 里的覆盖率、文件数、行数与用例数都是各轮**当时的快照**；`src/worker.ts` 的覆盖率、组件/服务文件数等会随后续提交变化，当前实测一律以 §8.23 末尾为准。
 
 第五轮的三份复评（安全 93、产品 88、工程 89）都只差「最后一公里」的证明，因此这一轮几乎没有新抽象，主要是把已有模块接进测试与 CI：
 
@@ -418,9 +418,9 @@ P1/P2/P3 与 P4/P5 是两条互不依赖的线，可以并行，但不要在同�
 | 屏幕共享重建时的 proof 组装/落盘/清理散在组件里，调用点无测试 | 抽 `services/screenShare/screenShareSessionProof.ts`（room + storage 注入）：`resolveScreenSharePeerCredentials` / `rememberScreenShareSessionProof` / `forgetScreenShareSessionProof` | `screenShareSessionProof.test.ts`（有 proof 时凭证不带 `sessionSecretHash`、storage 损坏不抛、终态清理后为空） |
 | 第 7 个观众被拒时发 `{type:'share-full'}` 的分支无测试；data conn 未登记时观众只看到「连接超时…检查网络」而不是「人数已满」 | 抽 `planViewerAdmission`（`admit` / `reject-share-full` + `reserveSeat` + `delivery`）与 `deliverShareFull`（已登记连接直发，未登记反向连一条） | `viewerAdmission.test.ts` +151 行（pending 占位、已满、dc 未登记仍能投放）；E2E 见下行 |
 | 三条失败路径只有单测、没有真实浏览器证据 | `e2e/screenshare.spec.ts` 新增：房号过期（琥珀「链接已失效」+ 复制禁用）、停止→立刻重开（30s 内重新出现链接）、观众媒体失败（重试提示 → 「重试连接」终态） | 新增 3 条 + 2 条既有终态用例，product 套件 **11 passed (1.2m)** |
-| `src/worker.ts` 默认导出 `fetch` 从未执行：同源门/鉴权/分派被改坏仍全绿 | 把 `isAllowedSameOriginRequest` 逐字抽到 `services/signaling/httpOriginPolicy.ts`；`services/signaling/workerEntry.test.ts` 直接驱动入口 fetch | `httpOriginPolicy.test.ts`（10 例）+ `workerEntry.test.ts`（9 例：ASSETS/426/403/400/101 + share-code HMAC/429）；worker.ts 行覆盖 71.53% → **81.75%**、函数 53.33% → **68.13%**（第八轮快照；当前 89.11 / 75.21 / 80.58，见 §8.22）；负对照 16/19、3、1 条变红 |
-| `--test-coverage-include` 只是报告过滤器：未被测试加载的文件按 0 计入分母的说法不成立（实测组件套件只报出 4 个文件），任何新模块只要没人 import 就完全逃过门槛 | `scripts/check-coverage-scope.mjs` 按 scope 运行（`--scope=services|components`）：期望清单来自 `git ls-files`，报告行数 < 期望 − 白名单即失败；报告里 line 覆盖率为 `0%` 且不在白名单的文件同样失败（「进了分母但一行没跑」不算回归证据）；解析先剥 ANSI、行首标记可选（本地 `ℹ`、CI runner 上观察到 `#`），避免把「格式变了」误报成「所有文件都没加载」；`--self-test` 用内联 fixture 固定解析与判定规则；**不传 include**，分母完整性由 git 对比保证 | 负对照：去掉白名单过滤 ⇒ exit 1 并点名；`--scope=services` ⇒ 118 个生产源文件 / 报告 116 行 / 例外 2；`--scope=components` ⇒ 13 个生产文件 / 报告 10 行 / 例外 3（第八轮快照；当前数字见 §8.22）；CI run `43557683645` 复现「报告完整但解析 0 行」，`43558142248` 转绿；全仓行覆盖 89.78% |
-| 组件覆盖率门禁是假的：`components/Receiver.tsx`（3367 行）、`components/ScreenShare.tsx`（2863 行）、`components/Sender.tsx`（1670 行）在组件套件里一行都没进报告，而 CI 注释宣称「未加载组件按 0 计入」 | 把同一个守卫扩到 components scope：期望清单 = `git ls-files components` 的 `.ts/.tsx` 去掉测试文件；白名单只收「Node 宿主里确实无法 import」的三个组件（`Receiver.tsx` 顶层访问 document，`ScreenShare.tsx` / `Sender.tsx` 顶层访问 window，交互分别由 Playwright e2e 与 `test:e2e:product-transfer` 覆盖）；能加载却没人测的组件（`ErrorBoundary.tsx`、`PWAInstallPrompt.tsx`）用 `scripts/component-import-smoke.test.ts` 拉进分母，不允许进白名单；因此 components scope 的测试目标是 `['components', 'scripts/component-import-smoke.test.ts']` | 真实分母 13 个生产文件、10 个必须出现且全部在册；门槛只按 scope 内行判定（当轮快照 63.35 行 / 68.42 分支 / 42.86 函数；当前 65.43 / 71.43 / 42.86，见 §8.22）；负对照：把白名单扩到可加载组件 ⇒ 该文件立刻被判缺测试 |
+| `src/worker.ts` 默认导出 `fetch` 从未执行：同源门/鉴权/分派被改坏仍全绿 | 把 `isAllowedSameOriginRequest` 逐字抽到 `services/signaling/httpOriginPolicy.ts`；`services/signaling/workerEntry.test.ts` 直接驱动入口 fetch | `httpOriginPolicy.test.ts`（10 例）+ `workerEntry.test.ts`（9 例：ASSETS/426/403/400/101 + share-code HMAC/429）；worker.ts 行覆盖 71.53% → **81.75%**、函数 53.33% → **68.13%**（第八轮快照；当前 89.11 / 75.21 / 80.58，见 §8.23）；负对照 16/19、3、1 条变红 |
+| `--test-coverage-include` 只是报告过滤器：未被测试加载的文件按 0 计入分母的说法不成立（实测组件套件只报出 4 个文件），任何新模块只要没人 import 就完全逃过门槛 | `scripts/check-coverage-scope.mjs` 按 scope 运行（`--scope=services|components`）：期望清单来自 `git ls-files`，报告行数 < 期望 − 白名单即失败；报告里 line 覆盖率为 `0%` 且不在白名单的文件同样失败（「进了分母但一行没跑」不算回归证据）；解析先剥 ANSI、行首标记可选（本地 `ℹ`、CI runner 上观察到 `#`），避免把「格式变了」误报成「所有文件都没加载」；`--self-test` 用内联 fixture 固定解析与判定规则；**不传 include**，分母完整性由 git 对比保证 | 负对照：去掉白名单过滤 ⇒ exit 1 并点名；`--scope=services` ⇒ 118 个生产源文件 / 报告 116 行 / 例外 2；`--scope=components` ⇒ 13 个生产文件 / 报告 10 行 / 例外 3（第八轮快照；当前数字见 §8.23）；CI run `43557683645` 复现「报告完整但解析 0 行」，`43558142248` 转绿；全仓行覆盖 89.78% |
+| 组件覆盖率门禁是假的：`components/Receiver.tsx`（3367 行）、`components/ScreenShare.tsx`（2863 行）、`components/Sender.tsx`（1670 行）在组件套件里一行都没进报告，而 CI 注释宣称「未加载组件按 0 计入」 | 把同一个守卫扩到 components scope：期望清单 = `git ls-files components` 的 `.ts/.tsx` 去掉测试文件；白名单只收「Node 宿主里确实无法 import」的三个组件（`Receiver.tsx` 顶层访问 document，`ScreenShare.tsx` / `Sender.tsx` 顶层访问 window，交互分别由 Playwright e2e 与 `test:e2e:product-transfer` 覆盖）；能加载却没人测的组件（`ErrorBoundary.tsx`、`PWAInstallPrompt.tsx`）用 `scripts/component-import-smoke.test.ts` 拉进分母，不允许进白名单；因此 components scope 的测试目标是 `['components', 'scripts/component-import-smoke.test.ts']` | 真实分母 13 个生产文件、10 个必须出现且全部在册；门槛只按 scope 内行判定（当轮快照 63.35 行 / 68.42 分支 / 42.86 函数；当前门槛 62 / 81 / 29，实测 63.80 / 83.08 / 30.14，见 §8.23）；负对照：把白名单扩到可加载组件 ⇒ 该文件立刻被判缺测试 |
 | 覆盖率过滤器探测失败会静默退化（Node 22.12 没有 `--test-coverage-include`） | `buildNodeTestArgs` 在 `NODE_TEST_COVERAGE=1` 但过滤器不可用时直接 throw，不再只统计已加载文件 | `run-node-tests.test.ts` +3 例（throw、两旗标判定、include/exclude 参数） |
 | 补测 6 个从未被 import 的模块（`fileUtils`、`routeProbeLog`、`logicalReceiverSessions`、`committedReconnectResume`、`receiverRouteSessionId`、`sessionTransferState`） | 逐模块补真值表/边界用例，而不是只「import 一次」凑覆盖率 | `services` 552 → **606 tests**；`services/signaling` 137 pass |
 
@@ -454,6 +454,8 @@ P1/P2/P3 与 P4/P5 是两条互不依赖的线，可以并行，但不要在同�
 - 满员提示分「确定的 share-full」与「疑似推断」两条分支；E2E 只断言 `/人数已满/` 任一命中，推断分支由单测钉住。
 - `components/Receiver.tsx`（3367 行）仍因 streamsaver 在模块顶层读 `document` 而无法在 Node 里 import，只能靠 Playwright 覆盖（`ScreenShare.tsx` / `Sender.tsx` 已可通过惰性信令基址 import，只是没有渲染层测试）；`noUncheckedIndexedAccess` 实测 200 个错误，本轮未启用。
 - 活跃分享口令行没有全局上限（安全评审判为低危可用性项）：每个 IP 10 次/10s、24h TTL，多 IP 可持续占码。
+
+2026-12-07 复核（§8.23）：§8.8 的结构债快照仍是当时的数字；当前 `Receiver.tsx` 3367 行、`ScreenShare.tsx` 3496 行、`Sender.tsx` 1670 行，ScreenShare/Sender 已由 SSR 渲染冒烟进入覆盖率分母，Receiver 仍是唯一白名单；`noUncheckedIndexedAccess` 仍为 200 错。
 
 ## 8.9 第七轮复评后的补齐（2026-11-14）
 
@@ -489,6 +491,8 @@ P1/P2/P3 与 P4/P5 是两条互不依赖的线，可以并行，但不要在同�
 | **D** `docs/ROADMAP-next.md` 过度声明「CI 覆盖率与 E2E job 完成」 | 改写为准确的三段式：`verify`（typecheck + 单测 + 两个 scope 的分母守卫 + build）、`e2e`（chromium，只跑 sender-sharing / receiver-recovery）、`e2e-product`（真实 workerd + product config），并写明 CI **不拦** Cloudflare Git 集成部署，除非在分支保护里设为必需检查 | 文档与 `ci.yml` 的 job 名一一对应 |
 | **C**（未修，记录）结构债：`components/Receiver.tsx` 3367 行、`ScreenShare.tsx` 2823 行、`Sender.tsx` 1670 行；生产代码 16 处 `as any` 分布在 `ScreenShare.tsx` 11、`Sender.tsx` 2、`services/send/sendFileSequence.ts` 1、`services/peerRuntime.ts` 1、`services/crc32.worker.ts` 1；`noUncheckedIndexedAccess` 实测 200 个错误 | 本轮不拆（拆 3000 行组件超出「补齐复评缺口」的范围，且会与产品修复抢同一批行）；`noUncheckedIndexedAccess` 实测超门槛不启用 | 数字记在本表，供下一阶段立项 |
 
+2026-12-07 复核（§8.23）：§8.9 表格 C 行是当轮快照；当前结构债数字为 `ScreenShare.tsx` 3496 行，生产 `as any` 12 处（ScreenShare 7 / Sender 2 / sendFileSequence 1 / peerRuntime 1 / crc32.worker 1），以 `scripts/debt-budget.test.ts` 的上限为准。
+
 ## 8.10 第八轮补齐（2026-11-14）
 
 第七轮复评为安全 90 / 产品 91 / 工程 91，三条都判「未达 95」。本轮按评审给的 must-fix 逐条收口。
@@ -522,6 +526,8 @@ P1/P2/P3 与 P4/P5 是两条互不依赖的线，可以并行，但不要在同�
 - 观众侧 `peer-unavailable` 先 3 秒有限重试一次，仍失败才落「分享暂时不可用」终态（§8.10 MF1）：分享端重建窗口内不再被误判为死链，但重试只有一次，长于 3 秒的重建仍会让观众看到终态提示。
 - `retryAfterMs` 没有上限 clamp；DO-to-DO fetch 没有显式超时（依赖运行时）。
 - 千行组件（Receiver 3367、ScreenShare 2823、Sender 1670）与 `noUncheckedIndexedAccess`（200 错）未处理；生产 16 处 `as any` 仍在。
+
+2026-12-07 复核（§8.23）：§8.10 表格里的 `as any` 16 处、ScreenShare 2823 行是当轮快照；当前为 12 处、3496 行，覆盖率门槛见 §8.23。
 
 ## 8.11 第九轮复评后的补齐（2026-11-14，复评基线 86 / 92 / 85）
 
@@ -813,20 +819,33 @@ CI 仍是信号不是闸门（Cloudflare Git 集成不读 GitHub 检查，除非
 | 产品（M2）：`suspected-share-full`（`ScreenShare.tsx` 的 `reportSuspectedShareFull`）没有任何正向 e2e，把它的 toast 加回来也不会红 | **判定为「e2e 难以确定性构造」，记入 residual**：判定条件是 `services/screenShare/viewerShareFullFallback.ts` 的 `!receivedStream && !dataChannelOpened`，真实触发靠「满员 share-full 是 best-effort 丢包」这种竞态；逻辑与文案已有单测钉住（`viewerShareFullFallback.test.ts`、`viewerCallEndAction.test.ts`、`connectionGuidance.test.ts`）。注入伪 `RTCPeerConnection`（吞 `ontrack`/`ondatachannel`、反复推 `connectionState='closed'`）的尝试始终等不到终态，已删除该用例，计数回到 15 条屏幕共享 / 18 条产品级 | 该结论本身有可复现证据：上述注入后 `toHaveCount(1)` 收到 0；放开 track 则 `hasReceivedStream` 为真、落到 `reconnect` |
 | 用例计数与引用文案随之上调 | `scripts/e2e-suite-inventory.test.ts`、`.github/workflows/ci.yml`、`scripts/check-coverage-scope.mjs`、`e2e/screenshare.spec.ts` 头注释统一为 screenshare 22 / 产品级 25 / `ensureDisplayCapture` 19 | `node ./scripts/run-node-tests.mjs scripts` → 33 pass / 0 fail |
 
-本轮实测（2026-12-07，`audit/core`：Worker / 信令 7 条 P2 加固后）：`npm run typecheck` → 0；`npm run test:components` → 97 pass；`npm run test:services` → 826 pass；`--scope=services` 132 文件 / 130 行 / 2 例外、预算 152/19699（0.77%）；`--scope=components` 20 文件 / 17 行 / 3 例外、预算 8533/14628（58.33%）；
+本轮实测（2026-12-06，`gooey-nav`：顶部主导航换成 React Bits Gooey Nav）：`npm run typecheck` → 0；`npm run test:components` → 97 pass；`npm run test:services` → 807 pass；`npm run build` → 0；`--scope=services` 131 文件 / 129 行 / 2 例外、预算 152/19561（0.78%）；`--scope=components` 20 文件 / 17 行 / 3 例外、预算 8533/14628（58.33%）；
 三个千行组件：`components/Receiver.tsx`（3367 行）、`components/ScreenShare.tsx`（3496 行）、`components/Sender.tsx`（1670 行）；`components/AppModeNav.tsx`（47 行）与 `components/vendor/GooeyNav.tsx`（982 行）由 `components/AppModeNav.test.tsx` 的静态渲染拉进分母。
 身份同步 residual（2026-11-19）：房主负责汇总并广播 `peer-profile-list`。旧版房主不广播时，成员列表与语音 tab 没有头像昵称，聊天作者退化为 `观众-<短 peerId>`（观看端仍显示「房主」），需房主升级到本版后完整显示。
 
-### 8.22 前端审计轮：无障碍、首屏分包与导航性能（2026-12-07，基线 `main @ 68e488a`）
+### 8.22 构建/CI/覆盖率门槛审计整改（2026-12-07，基线 68e488a）
 
-前端专项审计按无障碍、首屏体积与动效三条线各修一处，均只动表现层，不碰信令与传输契约。
+本轮按只读审计的结论修工具链，不改产品组件与 `src/worker.ts`。核心是让组件覆盖率门禁真正覆盖三个千行组件，而不是把它们整块登记为白名单。
 
 | 缺口 | 修法 | 验证 |
 | --- | --- | --- |
-| 移动端禁止缩放（`index.html:5` 的 `maximum-scale` / `user-scalable=no`），低对比信息小字（slate-400 在白底约 2.56:1）与底部元素压在安全区外 | viewport 只保留 `width=device-width, initial-scale=1.0, viewport-fit=cover`；`ChatPanel.tsx:147,427` 与 `ScreenShareUI.tsx:766,1055` 的信息性小字改 slate-500（白底 4.76:1，`#f6f8fb` 底 4.47:1）；`PWAInstallPrompt.tsx:112` 与 `App.tsx:713` 的贴底间距改用 `calc(1rem + env(safe-area-inset-bottom))`，桌面断点保持原值 | `npm run typecheck` → 0；桌面 footer 与安装提示的类名在 `md:` 断点未变 |
-| 首屏把发送/接收/共享三个视图及其传输依赖一次解析（主 chunk 含全部模式代码），`chunkSizeWarningLimit` 被放宽到 1000 掩盖体积 | `App.tsx:26-28` 三个视图改 `React.lazy` + 具名导出转 default；主视图区用 `Suspense` 包住，fallback 为与容器同高的空 `div`（`App.tsx:683-707`）；`vite.config.ts:55` 阈值降回 500 | `npm run build` → 主 chunk 261.86 kB（gzip 83.68）、`Sender` 67.88 kB / `Receiver` 131.66 kB / `ScreenShare` 191.84 kB 三个按需 chunk，`zip.js` 仍是独立 chunk 184.57 kB，全部 JS 1057.05 kB；demo 台三种模式、手机视图与导航切换无 console error，切换时导航纵向位移 0 |
-| GooeyNav 只在挂载时读一次 `prefers-reduced-motion`（运行中切偏好动画停在半程）；导航按钮用无效的 `aria-pressed`，`<nav>` 没有可访问名称 | `GooeyNav.tsx:409-410,763-781,882,950-951,981` 订阅 `matchMedia(...).change` 并在卸载时移除监听，切到减少动态时取消 rAF 并 `settle`，切回时 `wake()`；激活项改 `aria-current="page"`，`<nav aria-label>` 由 `AppModeNav.tsx:37` 透传「主导航」 | `npm run test:components` → 98 pass；demo 台在 reduce / no-preference 间实时切换，三种模式切换均正常、无 console error |
+| 组件门禁允许 3 条白名单、被排除行数上限 80%，Receiver/ScreenShare/Sender 三个千行状态机整块退出分母，60% 行门槛实际只覆盖约 42% 的组件代码 | 白名单收窄到 1 条，只保留 `components/Receiver.tsx`（streamsaver 在模块顶层读 `document`，Node import 即抛，理由与替代覆盖方式写在脚本注释里）；新增 `components/ScreenShare.test.tsx`、`components/Sender.test.tsx` 的 SSR 渲染用例，把 ScreenShare 3496 行与 Sender 1670 行拉进分母；被排除行数上限从 80% 收紧到 25% | `--scope=components` 由 20 文件 / 17 行 / 3 例外、预算 8533/14628（58.33%）变为 20 文件 / 19 行 / 1 例外、预算 3367/14628（23.02%）；负对照：把 `maxExcludedLineShare` 临时改 0.2 即 exit 1 |
+| 阈值长期停在 60/58/40，与全量分母下的实际水平脱节 | 阈值按实测基线重设：行 62 / 分支 81 / 函数 29，对应实测 63.80 / 83.08 / 30.14，各留约 1–2 点回归余量；函数门槛降低是分母扩张后顶层函数被摊薄的直接结果，更深的路径仍由 e2e 覆盖 | `node ./scripts/check-coverage-scope.mjs --scope=components` exit 0；四项政策 fixture 与 `--self-test` 同步为新值 |
+| 门禁脚本自身没有回归测试保护新的白名单与阈值 | `scripts/check-coverage-scope.test.ts` 的 self-test 断言、`scripts/debt-budget.test.ts` 的白名单预算断言同步为新值，白名单理由仍强制非空 | `npm run test:scripts` 全绿 |
+
+本轮实测（2026-12-07，基线 68e488a，`audit/build`）：`npm run typecheck` → 0；`npm run test:components` → 103 pass（新增 ScreenShare/Sender 各 3 条 SSR 用例）；`npm run build` → 0；`--scope=services` 131 文件 / 129 行 / 2 例外、预算 152/19561（0.78%）；`--scope=components` 20 文件 / 19 行 / 1 例外、预算 3367/14628（23.02%）；阈值 62 / 81 / 29，实测 63.80 / 83.08 / 30.14，白名单只剩 Receiver，余量约 290 行。
+三个千行组件：`components/Receiver.tsx`（3367 行）、`components/ScreenShare.tsx`（3496 行）、`components/Sender.tsx`（1670 行）。
+
+### 8.23 前端审计轮：无障碍、首屏分包与导航性能（2026-12-07，合并 `audit/frontend` 后）
+
+前端专项按无障碍、首屏体积与动效三条线各修一处，只动表现层，不碰信令与传输契约；与 §8.23 的门槛整改合并后的最终数字记在本节。
+
+| 缺口 | 修法 | 验证 |
+| --- | --- | --- |
+| 移动端禁止缩放（`index.html:5` 的 `maximum-scale` / `user-scalable=no`），低对比信息小字与贴底元素压在安全区外 | viewport 只保留 `width=device-width, initial-scale=1.0, viewport-fit=cover`；`ChatPanel.tsx:147,427` 与 `ScreenShareUI.tsx:766,1055` 的信息性小字改 slate-500；`PWAInstallPrompt.tsx:112` 与 `App.tsx:713` 的贴底间距改用 `calc(1rem + env(safe-area-inset-bottom))`，桌面断点保持原值 | `npm run typecheck` → 0；桌面 footer 与安装提示的类名在 `md:` 断点未变 |
+| 首屏把发送/接收/共享三个视图及其传输依赖一次解析，`chunkSizeWarningLimit` 被放宽到 1000 掩盖体积 | `App.tsx:26-28` 三个视图改 `React.lazy` + 具名导出转 default；主视图区用 `Suspense` 包住，fallback 为与容器同高的空 `div`；`vite.config.ts:55` 阈值降回 500 | `npm run build` → 主 chunk 261.86 kB（gzip 83.68）、`Sender` 67.88 kB / `Receiver` 131.66 kB / `ScreenShare` 191.84 kB 三个按需 chunk，`zip.js` 仍是独立 chunk 184.57 kB；demo 台三种模式、手机视图与导航切换无 console error，切换时导航纵向位移 0 |
+| GooeyNav 只在挂载时读一次 `prefers-reduced-motion`；导航按钮用无效的 `aria-pressed`，`<nav>` 没有可访问名称 | `GooeyNav.tsx` 订阅 `matchMedia(...).change` 并在卸载时移除监听，切到减少动态时取消 rAF 并 `settle`，切回时 `wake()`；激活项改 `aria-current="page"`，`<nav aria-label>` 由 `AppModeNav.tsx` 透传「主导航」 | `npm run test:components` → 104 pass；demo 台在 reduce / no-preference 间实时切换，三种模式切换均正常、无 console error |
 | 互动卡 tab 无 `id`/`aria-controls` 关联、全部 tab 可聚焦，且不支持方向键；品牌区是可点击 `div`（键盘不可达） | `ChatPanel.tsx:321-345,436-492` 用 `useId` 生成 tab/panel 配对 id，roving `tabIndex`，`ArrowLeft/ArrowRight/Home/End` 切换并转移焦点；`App.tsx:574-588` 品牌区改 `<button type="button">` 并加 `focus-visible` 环 | demo 台实测 tab 的 `aria-controls` 与打开面板 id 一致、方向键与 Home 焦点跟随、品牌按钮回车回到发送模式；面板视觉与布局未变 |
 
-本轮实测（2026-12-07，`audit/frontend`）：`npm run typecheck` → 0；`npm run test:components` → 98 pass；`npm run test:services` → 807 pass；`npm run build` → 0；`--scope=services` 131 文件 / 129 行 / 2 例外、预算 152/19561（0.78%）；`--scope=components` 20 文件 / 17 行 / 3 例外、预算 8533/14697（58.06%）；
-三个千行组件：`components/Receiver.tsx`（3367 行）、`components/ScreenShare.tsx`（3496 行）、`components/Sender.tsx`（1670 行）；`components/AppModeNav.tsx`（48 行）与 `components/vendor/GooeyNav.tsx`（1008 行）由 `components/AppModeNav.test.tsx` 的静态渲染拉进分母；`npm run test:scripts` → 32 pass / 1 fail（`ci-wiring.test.ts:234` 的 YAML fixture 期望 10 空格缩进、本仓 `ci.yml` 是 8 空格，属基线既有，本轮未动该结构）。
+本轮实测（2026-12-07，集成分支 `audit/project-review`，基线 68e488a）：`npm run typecheck` → 0；`npm run test:components` → 104 pass；`npm run test:services` → 826 pass；`npm run build` → 0；`--scope=services` 132 文件 / 130 行 / 2 例外、预算 152/19699（0.77%）；`--scope=components` 20 文件 / 19 行 / 1 例外、预算 3367/14697（22.91%）；阈值 62 / 81 / 29。
+三个千行组件：`components/Receiver.tsx`（3367 行）、`components/ScreenShare.tsx`（3496 行）、`components/Sender.tsx`（1670 行）。

@@ -14,7 +14,8 @@ import { join } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 
-const readText = (relativePath: string): string => readFileSync(join(ROOT, relativePath), 'utf8');
+const readText = (relativePath: string): string =>
+  readFileSync(join(ROOT, relativePath), 'utf8').replace(/\r\n/g, '\n');
 
 const trackedSources = (): string[] =>
   execFileSync('git', ['ls-files', 'services', 'src', 'components'], { cwd: ROOT, encoding: 'utf8' })
@@ -62,7 +63,7 @@ test('千行组件的体量不得超过当轮上限（只降不升）', () => {
 test('覆盖率白名单预算不得被放宽', () => {
   const source = readText('scripts/check-coverage-scope.mjs');
   const components = source.slice(source.indexOf('components: {'));
-  assert.match(components, /allowlistBudget: \{ maxEntries: 3, maxExcludedLineShare: 0\.8 \}/, '组件白名单预算被改动');
+  assert.match(components, /allowlistBudget: \{ maxEntries: 1, maxExcludedLineShare: 0\.25 \}/, '组件白名单预算被改动');
   const services = source.slice(source.indexOf('services: {'), source.indexOf('components: {'));
   assert.match(
     services,
