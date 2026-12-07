@@ -643,3 +643,42 @@ test('/api/share-code：超过 4 KiB 的 body 413、非法 JSON 400（都在入�
 
   assert.equal(entry.hubFetchCount(), 0, 'body 不合法的请求不应该打到 Durable Object');
 });
+
+test('/api/share-code：存储 RPC 返回非 JSON 时受控 503，不裸抛 500', async () => {
+  const entry = await createEntry();
+  entry.env.SIGNALING_HUB = {
+    idFromName: () => 'fake-hub',
+    get: () => ({ fetch: async () => new Response('oops') }),
+  };
+
+  const response = await entry.call(
+    request('/api/share-code', {
+      method: 'POST',
+      headers: { [CF_IP_HEADER]: '203.0.113.90', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ peerId: 'ENTRYSHARE09', secretHash: 'a'.repeat(64) }),
+    })
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: SHARE_CODE_ERROR_MESSAGES.allocationFailed });
+});
+
+test('/api/share-code：存储 RPC 挂起时按超时返回受控 503', async () => {
+  const entry = await createEntry();
+  entry.env.SIGNALING_HUB = {
+    idFromName: () => 'fake-hub',
+    get: () => ({
+      fetch: (req: Request) =>
+        new Promise((_resolve, reject) => {
+          req.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        }),
+    }),
+  };
+
+  const startedAt = Date.now();
+  const response = await entry.call(
+    request('/api/share-code?code=123456', { headers: { [CF_IP_HEADER]: '203.0.113.91' } })
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: SHARE_CODE_ERROR_MESSAGES.lookupFailed });
+  assert.ok(Date.now() - startedAt >= 700, '存储 RPC 必须有超时，而不是无限挂起');
+});

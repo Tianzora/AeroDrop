@@ -5,6 +5,7 @@ import {
   ICE_LIMIT_DO_TIMEOUT_MS,
   MAX_CF_TURN_TTL_SECONDS,
   MIN_CF_TURN_TTL_SECONDS,
+  SHARE_CODE_DO_TIMEOUT_MS,
   SHARE_CODE_REVOKE_MAX_GRACE_MS,
   SIGNALING_QUOTA_UNAVAILABLE_RETRY_AFTER_SECONDS,
   SIGNALING_SHARE_CODE_LOOKUP_UNAVAILABLE_RETRY_AFTER_SECONDS,
@@ -585,16 +586,29 @@ const shareCodeRateLimitedResponse = (retryAfterMs: number): Response =>
     { 'Retry-After': String(getShareCodeRetryAfterSeconds(retryAfterMs)) }
   );
 
-const callShareCodeStore = async (env: Env, body: Record<string, unknown>): Promise<Response> => {
-  const hubId = env.SIGNALING_HUB.idFromName(SIGNALING_DO_NAME);
-  const stub = env.SIGNALING_HUB.get(hubId);
-  return stub.fetch(
-    new Request(SHARE_CODE_DO_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-  );
+const callShareCodeStore = async (env: Env, body: Record<string, unknown>): Promise<Response | null> => {
+  try {
+    const hubId = env.SIGNALING_HUB.idFromName(SIGNALING_DO_NAME);
+    const stub = env.SIGNALING_HUB.get(hubId);
+    return await stub.fetch(
+      new Request(SHARE_CODE_DO_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(SHARE_CODE_DO_TIMEOUT_MS),
+      })
+    );
+  } catch {
+    return null;
+  }
+};
+
+const readStoreJson = async (response: Response): Promise<unknown | null> => {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
 };
 
 const handleShareCodeCreate = async (request: Request, env: Env): Promise<Response> => {
@@ -633,6 +647,9 @@ const handleShareCodeCreate = async (request: Request, env: Env): Promise<Respon
     ...(validated.code ? { code: validated.code } : {}),
     ...(validated.ttlMs ? { ttlMs: validated.ttlMs } : {}),
   });
+  if (storeResponse === null) {
+    return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.allocationFailed }, 503);
+  }
   if (storeResponse.status === 409) {
     return shareCodeJson(SHARE_CODE_TAKEN_BODY, 409);
   }
@@ -640,7 +657,11 @@ const handleShareCodeCreate = async (request: Request, env: Env): Promise<Respon
     return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.allocationFailed }, 503);
   }
 
-  return shareCodeJson(await storeResponse.json());
+  const data = await readStoreJson(storeResponse);
+  if (data === null) {
+    return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.allocationFailed }, 503);
+  }
+  return shareCodeJson(data);
 };
 
 const handleShareCodeLookup = async (request: Request, env: Env): Promise<Response> => {
@@ -665,6 +686,9 @@ const handleShareCodeLookup = async (request: Request, env: Env): Promise<Respon
   }
 
   const storeResponse = await callShareCodeStore(env, { op: 'lookup', code });
+  if (storeResponse === null) {
+    return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.lookupFailed }, 503);
+  }
   if (storeResponse.status === 404) {
     return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.notFoundOrExpired }, 404);
   }
@@ -678,7 +702,11 @@ const handleShareCodeLookup = async (request: Request, env: Env): Promise<Respon
     return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.lookupFailed }, 503);
   }
 
-  return shareCodeJson(await storeResponse.json());
+  const data = await readStoreJson(storeResponse);
+  if (data === null) {
+    return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.lookupFailed }, 503);
+  }
+  return shareCodeJson(data);
 };
 
 const handleShareCodeCredentialAction = async (
@@ -736,6 +764,9 @@ const handleShareCodeCredentialAction = async (
     secretHash,
     ...(graceMs > 0 ? { graceMs } : {}),
   });
+  if (storeResponse === null) {
+    return shareCodeJson({ error: shareCodeErrorMessage(op) }, 503);
+  }
   if (storeResponse.status === 403) {
     return shareCodeJson(SHARE_CODE_FORBIDDEN_BODY, 403);
   }
@@ -746,7 +777,11 @@ const handleShareCodeCredentialAction = async (
     return shareCodeJson({ error: shareCodeErrorMessage(op) }, 503);
   }
 
-  return shareCodeJson(await storeResponse.json());
+  const data = await readStoreJson(storeResponse);
+  if (data === null) {
+    return shareCodeJson({ error: shareCodeErrorMessage(op) }, 503);
+  }
+  return shareCodeJson(data);
 };
 
 const handleShareCodeRevoke = (request: Request, env: Env, rawCode: string): Promise<Response> =>
