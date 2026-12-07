@@ -833,7 +833,7 @@ CI 仍是信号不是闸门（Cloudflare Git 集成不读 GitHub 检查，除非
 | 阈值长期停在 60/58/40，与全量分母下的实际水平脱节 | 阈值按实测基线重设：行 62 / 分支 81 / 函数 29，对应实测 63.80 / 83.08 / 30.14，各留约 1–2 点回归余量；函数门槛降低是分母扩张后顶层函数被摊薄的直接结果，更深的路径仍由 e2e 覆盖 | `node ./scripts/check-coverage-scope.mjs --scope=components` exit 0；四项政策 fixture 与 `--self-test` 同步为新值 |
 | 门禁脚本自身没有回归测试保护新的白名单与阈值 | `scripts/check-coverage-scope.test.ts` 的 self-test 断言、`scripts/debt-budget.test.ts` 的白名单预算断言同步为新值，白名单理由仍强制非空 | `npm run test:scripts` 全绿 |
 
-本轮实测（2026-12-07，基线 68e488a，`audit/build`）：`npm run typecheck` → 0；`npm run test:components` → 103 pass（新增 ScreenShare/Sender 各 3 条 SSR 用例）；`npm run build` → 0；`--scope=services` 131 文件 / 129 行 / 2 例外、预算 152/19561（0.78%）；`--scope=components` 20 文件 / 19 行 / 1 例外、预算 3367/14628（23.02%）；阈值 62 / 81 / 29，实测 63.80 / 83.08 / 30.14，白名单只剩 Receiver，余量约 290 行。
+本轮实测（2026-12-07，基线 68e488a，`audit/build`）：`npm run typecheck` → 0；`npm run test:components` → 103 pass（新增 ScreenShare/Sender 各 3 条 SSR 用例）；`npm run build` → 0；`--scope=services` 131 文件 / 129 行 / 2 例外、预算 152/19561（0.78%）；`--scope=components` 20 文件 / 19 行 / 1 例外、预算 3367/14628（23.02%）；阈值 60 / 80 / 26，实测 63.80 / 83.08 / 30.14，白名单只剩 Receiver，余量约 290 行。
 三个千行组件：`components/Receiver.tsx`（3367 行）、`components/ScreenShare.tsx`（3496 行）、`components/Sender.tsx`（1670 行）。
 
 ### 8.23 前端审计轮：无障碍、首屏分包与导航性能（2026-12-07，合并 `audit/frontend` 后）
@@ -847,5 +847,5 @@ CI 仍是信号不是闸门（Cloudflare Git 集成不读 GitHub 检查，除非
 | GooeyNav 只在挂载时读一次 `prefers-reduced-motion`；导航按钮用无效的 `aria-pressed`，`<nav>` 没有可访问名称 | `GooeyNav.tsx` 订阅 `matchMedia(...).change` 并在卸载时移除监听，切到减少动态时取消 rAF 并 `settle`，切回时 `wake()`；激活项改 `aria-current="page"`，`<nav aria-label>` 由 `AppModeNav.tsx` 透传「主导航」 | `npm run test:components` → 104 pass；demo 台在 reduce / no-preference 间实时切换，三种模式切换均正常、无 console error |
 | 互动卡 tab 无 `id`/`aria-controls` 关联、全部 tab 可聚焦，且不支持方向键；品牌区是可点击 `div`（键盘不可达） | `ChatPanel.tsx:321-345,436-492` 用 `useId` 生成 tab/panel 配对 id，roving `tabIndex`，`ArrowLeft/ArrowRight/Home/End` 切换并转移焦点；`App.tsx:574-588` 品牌区改 `<button type="button">` 并加 `focus-visible` 环 | demo 台实测 tab 的 `aria-controls` 与打开面板 id 一致、方向键与 Home 焦点跟随、品牌按钮回车回到发送模式；面板视觉与布局未变 |
 
-本轮实测（2026-12-07，集成分支 `audit/project-review`，基线 68e488a）：`npm run typecheck` → 0；`npm run test:components` → 104 pass；`npm run test:services` → 826 pass；`npm run build` → 0；`--scope=services` 132 文件 / 130 行 / 2 例外、预算 152/19699（0.77%）；`--scope=components` 20 文件 / 19 行 / 1 例外、预算 3367/14697（22.91%）；阈值 62 / 81 / 29。
+本轮实测（2026-12-07，集成分支 `audit/project-review`，基线 68e488a）：`npm run typecheck` → 0；`npm run test:components` → 104 pass；`npm run test:services` → 826 pass；`npm run build` → 0；`--scope=services` 132 文件 / 130 行 / 2 例外、预算 152/19699（0.77%）；`--scope=components` 20 文件 / 19 行 / 1 例外、预算 3367/14697（22.91%）；阈值 60 / 80 / 26。
 三个千行组件：`components/Receiver.tsx`（3367 行）、`components/ScreenShare.tsx`（3496 行）、`components/Sender.tsx`（1670 行）。

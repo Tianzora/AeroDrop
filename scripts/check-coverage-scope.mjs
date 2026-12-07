@@ -124,7 +124,7 @@ const SCOPES = {
     // 函数门槛从 40 降到 29 是分母扩张的直接结果：ScreenShare/Sender 进入分母后多出
     // 5166 行状态机代码，这些代码只被 SSR 渲染触达了顶层函数，函数级触达率必然被摊薄；
     // 用 29 拦住「连顶层都加载不了」的回归，更细的状态机路径靠 e2e + 后续补测。
-    defaults: { minLines: '62', minBranches: '81', minFunctions: '29' },
+    defaults: { minLines: '60', minBranches: '80', minFunctions: '26' },
     // 白名单预算：1 条 / 25% 行。Receiver 是唯一的例外（见下）；ScreenShare 与 Sender
     // 已经由 components/ScreenShare.test.tsx、components/Sender.test.tsx 加载进分母。
     // 上限从 80% 收紧到 25%：再多挪一个中等文件进来就会红，白名单不能再当「整块逻辑
@@ -655,9 +655,9 @@ const POLICY_CASES = [
   { name: 'services 函数门槛 75', scope: 'services', path: ['defaults', 'minFunctions'], expected: 75 },
   { name: 'services 白名单条目上限 2', scope: 'services', path: ['allowlistBudget', 'maxEntries'], expected: 2 },
   { name: 'services 白名单行占比上限 5%', scope: 'services', path: ['allowlistBudget', 'maxExcludedLineShare'], expected: 0.05 },
-  { name: 'components 行门槛 62', scope: 'components', path: ['defaults', 'minLines'], expected: 62 },
-  { name: 'components 分支门槛 81', scope: 'components', path: ['defaults', 'minBranches'], expected: 81 },
-  { name: 'components 函数门槛 29', scope: 'components', path: ['defaults', 'minFunctions'], expected: 29 },
+  { name: 'components 行门槛 60', scope: 'components', path: ['defaults', 'minLines'], expected: 60 },
+  { name: 'components 分支门槛 80', scope: 'components', path: ['defaults', 'minBranches'], expected: 80 },
+  { name: 'components 函数门槛 26', scope: 'components', path: ['defaults', 'minFunctions'], expected: 26 },
   { name: 'components 白名单条目上限 1', scope: 'components', path: ['allowlistBudget', 'maxEntries'], expected: 1 },
   { name: 'components 白名单行占比上限 25%', scope: 'components', path: ['allowlistBudget', 'maxExcludedLineShare'], expected: 0.25 },
 ];

@@ -618,6 +618,11 @@ const shareCodeRateLimitedResponse = (retryAfterMs: number): Response =>
   );
 
 const callShareCodeStore = async (env: Env, body: Record<string, unknown>): Promise<Response | null> => {
+  // 用显式 AbortController + 被引用的 setTimeout，而不是 AbortSignal.timeout：后者的定时器是
+  // unref 的，在没有其它挂起句柄的宿主（Node 22 的测试进程）里事件循环会先清空，导致调用永远
+  // 挂起。显式定时器保证超时一定会触发，同时在 finally 里清掉避免泄漏。
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SHARE_CODE_DO_TIMEOUT_MS);
   try {
     const hubId = env.SIGNALING_HUB.idFromName(SIGNALING_DO_NAME);
     const stub = env.SIGNALING_HUB.get(hubId);
@@ -626,11 +631,13 @@ const callShareCodeStore = async (env: Env, body: Record<string, unknown>): Prom
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(SHARE_CODE_DO_TIMEOUT_MS),
+        signal: controller.signal,
       })
     );
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 };
 
