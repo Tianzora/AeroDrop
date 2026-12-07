@@ -44,7 +44,7 @@ test('--self-test 校验解析、判定、白名单预算与理由规则', () =>
   for (const name of ['白名单在预算内可以通过', '被排除行数占比超上限，必须失败', '总行数算成 0 时占比预算必须失败']) {
     assert.ok(result.stdout.includes(name), `self-test 输出里没有「${name}」`);
   }
-  for (const name of ['services 行门槛 85', 'components 白名单条目上限 3', 'components 白名单行占比上限 80%']) {
+  for (const name of ['services 行门槛 85', 'components 白名单条目上限 1', 'components 白名单行占比上限 25%']) {
     assert.ok(result.stdout.includes(name), `self-test 输出里没有「${name}」：阈值政策 fixture 被改动了`);
   }
 });

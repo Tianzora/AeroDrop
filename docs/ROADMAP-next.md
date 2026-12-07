@@ -251,7 +251,7 @@ WS 凭证移出 URL query（`Sec-WebSocket-Protocol`）、读路径不再写库�
 
 ## 阶段 19：UI 设计体系（2026-11-27）
 
-对应 `docs/design-scale-out.md` §8.21 的本轮实测。
+对应 `docs/design-scale-out.md` §8.22 的本轮实测。
 
 目标：先把现有 UI 沉淀为可执行的设计框架，再据此做视觉优化，避免逐组件试色。
 

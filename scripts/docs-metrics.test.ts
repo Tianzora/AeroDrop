@@ -38,7 +38,7 @@ const componentMetrics = metricsFor('components');
 const docs = read('docs/design-scale-out.md');
 const workflow = read('.github/workflows/ci.yml');
 
-/** 白名单位于 80% 上限以内还剩下多少行（向下取整，与文档里的「余量约 N 行」一致）。 */
+/** 白名单位于 25% 上限以内还剩下多少行（向下取整，与文档里的「余量约 N 行」一致）。 */
 const allowlistMargin = (metrics: ScopeMetrics, maxShare: number): number =>
   Math.floor(metrics.totalLines * maxShare) - metrics.excludedLines;
 
@@ -89,13 +89,13 @@ test('设计文档的「本轮实测」数字必须等于守卫算出来的数�
 test('CI 注释里的白名单预算与余量必须等于守卫算出来的数字', () => {
   const budget = `${componentMetrics.excludedLines}/${componentMetrics.totalLines} 行 = ${componentMetrics.sharePercent.toFixed(2)}%`;
   assert.ok(workflow.includes(budget), `ci.yml 里没有「${budget}」：CI 的预警文本写错了就等于没有预警`);
-  const margin = allowlistMargin(componentMetrics, 0.8);
+  const margin = allowlistMargin(componentMetrics, 0.25);
   assert.ok(
     workflow.includes(`余量约 ${margin} 行`),
-    `ci.yml 里的「余量约 N 行」应等于 ${margin}（totalLines × 80% − 白名单行数）：上限算错会让预警失效`
+    `ci.yml 里的「余量约 N 行」应等于 ${margin}（totalLines × 25% − 白名单行数）：上限算错会让预警失效`
   );
   assert.ok(
-    workflow.includes(`现在实测 ${componentMetrics.sharePercent.toFixed(2)}% ≤ 80% 上限`),
+    workflow.includes(`现在实测 ${componentMetrics.sharePercent.toFixed(2)}% ≤ 25% 上限`),
     'ci.yml 的 job 头注释必须写出当前实测占比'
   );
 });

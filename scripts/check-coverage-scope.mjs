@@ -25,7 +25,7 @@
  *
  * 白名单本身也有预算（每个 scope 的 `allowlistBudget`）：条目数上限 + 被排除行数占本
  * scope 总行数的比例上限。没有这条，白名单可以一路自我扩张 —— 每加一条，「报告行数 >=
- * 期望 - 白名单」这条校验还会自动跟着放宽，最后「组件 60%」只覆盖四分之一的代码。
+ * 期望 - 白名单」这条校验还会自动跟着放宽，最后行门槛只覆盖四分之一的代码。
  * `--self-test` 校验规则本身（合成 fixture）；行数占比的判定发生在 `--scope=...` 运行时。
  */
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -120,26 +120,20 @@ const SCOPES = {
     // PWAInstallPrompt 在 Node 里本来就能加载（实测 import 成功），却没有任何组件测试
     // import 它们。没有这条冒烟，它们永远进不了分母，守卫就又变成一句空话。
     suiteTargets: ['components', 'scripts/component-import-smoke.test.ts'],
-    defaults: { minLines: '60', minBranches: '58', minFunctions: '40' },
-    // 白名单预算：3 条 / 80% 行。现在是 3 条共 ~7.9k/10.4k 行（约 76%），也就是说组件
-    // 门禁实际只在约四分之一的组件代码上算覆盖率，两个最大的状态机（ScreenShare、
-    // Receiver）没有 Node 级回归网，只有 e2e。上限定在 80% 而不是「比现状松一点」：
-    // 再多挪一个中等文件进来就会红——每加一条白名单，minimumReported 还会自动跟着降，
-    // 60% 的分母会越来越小。要真正降下来，只能把可测的状态机逻辑抽到 services/ 再写
-    // 单测，或补组件渲染测试（需要新增依赖，本项目不加）。
-    allowlistBudget: { maxEntries: 3, maxExcludedLineShare: 0.8 },
+    // 阈值 = 本轮实测基线（行 63.80 / 分支 83.08 / 函数 30.14）各留约 1–2 点回归余量。
+    // 函数门槛从 40 降到 29 是分母扩张的直接结果：ScreenShare/Sender 进入分母后多出
+    // 5166 行状态机代码，这些代码只被 SSR 渲染触达了顶层函数，函数级触达率必然被摊薄；
+    // 用 29 拦住「连顶层都加载不了」的回归，更细的状态机路径靠 e2e + 后续补测。
+    defaults: { minLines: '62', minBranches: '81', minFunctions: '29' },
+    // 白名单预算：1 条 / 25% 行。Receiver 是唯一的例外（见下）；ScreenShare 与 Sender
+    // 已经由 components/ScreenShare.test.tsx、components/Sender.test.tsx 加载进分母。
+    // 上限从 80% 收紧到 25%：再多挪一个中等文件进来就会红，白名单不能再当「整块逻辑
+    // 退出分母」的后门。
+    allowlistBudget: { maxEntries: 1, maxExcludedLineShare: 0.25 },
     allowedUncovered: new Map([
       [
         'components/Receiver.tsx',
-        'import 链上的 streamsaver 在模块顶层读 document（node_modules/streamsaver/StreamSaver.js 顶部），Node 里 import 即抛 ReferenceError: document is not defined；下载/续传路径由 Playwright e2e 覆盖',
-      ],
-      [
-        'components/ScreenShare.tsx',
-        '没有任何组件测试 import 它 —— 注意不是「加载不了」：signaling 基址惰性化之后它已经能在 Node 里 import（实测通过），缺的是加载它的测试。渲染依赖真实屏幕采集 getDisplayMedia、RTCPeerConnection 与信令握手，没有这些 API 的替身就跑不出状态机（只会是 0% 行覆盖率）；共享/恢复/满员流程由 test:e2e:product-transfer 的 22 条 screenshare 用例覆盖',
-      ],
-      [
-        'components/Sender.tsx',
-        '没有任何组件测试 import 它 —— 注意不是「加载不了」：它本身能在 Node 里 import（实测通过），缺的是加载它的测试。渲染需要真实 RTCPeerConnection、文件选择与 DataChannel，没有替身就跑不出状态机；传输路由/重试/分片已经抽到 services/send/ 并有单测，组件层由 test:e2e 的 sender-sharing 用例覆盖',
+        'import 链上的 streamsaver 在模块顶层读 document（node_modules/streamsaver/StreamSaver.js 顶部），Node 里 import 即抛 ReferenceError: document is not defined；下载/续传路径由 Playwright e2e 覆盖，屏幕共享状态机路径由 test:e2e:product-transfer 的 22 条 screenshare 用例覆盖',
       ],
     ]),
   },
@@ -661,11 +655,11 @@ const POLICY_CASES = [
   { name: 'services 函数门槛 75', scope: 'services', path: ['defaults', 'minFunctions'], expected: 75 },
   { name: 'services 白名单条目上限 2', scope: 'services', path: ['allowlistBudget', 'maxEntries'], expected: 2 },
   { name: 'services 白名单行占比上限 5%', scope: 'services', path: ['allowlistBudget', 'maxExcludedLineShare'], expected: 0.05 },
-  { name: 'components 行门槛 60', scope: 'components', path: ['defaults', 'minLines'], expected: 60 },
-  { name: 'components 分支门槛 58', scope: 'components', path: ['defaults', 'minBranches'], expected: 58 },
-  { name: 'components 函数门槛 40', scope: 'components', path: ['defaults', 'minFunctions'], expected: 40 },
-  { name: 'components 白名单条目上限 3', scope: 'components', path: ['allowlistBudget', 'maxEntries'], expected: 3 },
-  { name: 'components 白名单行占比上限 80%', scope: 'components', path: ['allowlistBudget', 'maxExcludedLineShare'], expected: 0.8 },
+  { name: 'components 行门槛 62', scope: 'components', path: ['defaults', 'minLines'], expected: 62 },
+  { name: 'components 分支门槛 81', scope: 'components', path: ['defaults', 'minBranches'], expected: 81 },
+  { name: 'components 函数门槛 29', scope: 'components', path: ['defaults', 'minFunctions'], expected: 29 },
+  { name: 'components 白名单条目上限 1', scope: 'components', path: ['allowlistBudget', 'maxEntries'], expected: 1 },
+  { name: 'components 白名单行占比上限 25%', scope: 'components', path: ['allowlistBudget', 'maxExcludedLineShare'], expected: 0.25 },
 ];
 
 const readPolicyValue = (scope, keys) => keys.reduce((node, key) => node?.[key], scope);
