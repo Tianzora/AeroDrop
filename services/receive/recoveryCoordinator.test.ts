@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { TransferState } from '../../types/index.ts';
 import type { ResumeCheckpoint } from './resumeCheckpoint.ts';
 import { createReceiveRecoveryCoordinator } from './recoveryCoordinator.ts';
+import { TRANSFER_CONFIG } from '../../constants/transfer.ts';
 
 test('resumeTransfer reopens the writer from the durably committed byte offset', async () => {
   const sentMessages: unknown[] = [];
@@ -52,7 +53,7 @@ test('resumeTransfer reopens the writer from the durably committed byte offset',
     fileIndex: 0,
     byteOffset: 8,
     silent: false,
-    receiveWindowBytes: 2 * 1024 * 1024,
+    receiveWindowBytes: TRANSFER_CONFIG.RECEIVE_WINDOW_BYTES,
   });
 });
 
@@ -198,7 +199,7 @@ test('resumeTransfer resumes a refreshed session from the checkpoint offset', as
     fileIndex: 0,
     byteOffset: 4096,
     silent: false,
-    receiveWindowBytes: 2 * 1024 * 1024,
+    receiveWindowBytes: TRANSFER_CONFIG.RECEIVE_WINDOW_BYTES,
   });
 });
 
@@ -302,6 +303,6 @@ test('resumeTransfer resumes at the checkpoint offset once the user reselects th
     fileIndex: 0,
     byteOffset: 4096,
     silent: false,
-    receiveWindowBytes: 2 * 1024 * 1024,
+    receiveWindowBytes: TRANSFER_CONFIG.RECEIVE_WINDOW_BYTES,
   });
 });
