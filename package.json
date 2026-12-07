@@ -22,6 +22,7 @@
     "test:services": "node ./scripts/run-node-tests.mjs services",
     "test:components": "node ./scripts/run-node-tests.mjs components",
     "test:scripts": "node ./scripts/run-node-tests.mjs scripts",
+    "test:property": "node ./scripts/run-node-tests.mjs property",
     "test:all": "npm run test:services && npm run test:components && npm run test:scripts",
     "test:e2e": "start-server-and-test preview:e2e http://127.0.0.1:3401 test:e2e:raw",
     "test:e2e:raw": "playwright test --project=chromium",
