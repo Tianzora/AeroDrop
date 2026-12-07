@@ -542,6 +542,9 @@ const handleSignalingUpgrade = async (request: Request, env: Env): Promise<Respo
 };
 
 const handleNetworkCheck = (request: Request): Response => {
+  if (!isAllowedSameOriginRequest(request)) {
+    return json({ error: 'Forbidden' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
   const networkRisk = assessNetworkRisk(request);
   return json(
     {

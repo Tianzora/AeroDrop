@@ -564,6 +564,15 @@ test('/api/network-check：返回风险评估形状，且不缓存', async () =>
   assert.equal(typeof payload.country, 'string');
 });
 
+test('/api/network-check：跨站 Origin 被拒，只读接口也不暴露风险判定', async () => {
+  const entry = await createEntry();
+  const response = await entry.call(
+    request('/api/network-check', { origin: 'https://evil.example' })
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: 'Forbidden' });
+});
+
 test('/api/share-code：撤销带 grace 后可 resume 取消注销，错摘要仍 403', async () => {
   const entry = await createEntry();
   const headers = { [CF_IP_HEADER]: '203.0.113.70', 'Content-Type': 'application/json' };
