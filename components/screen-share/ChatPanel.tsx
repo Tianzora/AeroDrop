@@ -144,7 +144,7 @@ export const MemberRow: React.FC<{ avatar: string; name: string; isSelf?: boolea
           <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10.5px] font-bold text-brand-600">你</span>
         )}
       </div>
-      {state && <p className={`mt-0.5 truncate text-[11px] ${active ? 'font-semibold text-green-600' : 'text-slate-400'}`}>{state}</p>}
+      {state && <p className={`mt-0.5 truncate text-[11px] ${active ? 'font-semibold text-green-600' : 'text-slate-500'}`}>{state}</p>}
     </div>
     {active && (
       <span className="inline-flex h-4 shrink-0 items-end gap-0.5" aria-hidden="true">
@@ -396,7 +396,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <p className="text-[15px] font-extrabold tracking-tight text-slate-800">互动</p>
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
               <span className={`h-1.5 w-1.5 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-400'}`} />
               {connected ? '已连接' : isViewer ? '连接中' : '等待观众'}
             </span>
