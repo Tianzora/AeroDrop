@@ -68,6 +68,9 @@ export const ICE_LIMIT_DO_TIMEOUT_MS = 800;
 /** 分享码存储 RPC 的超时；DO 抖动时宁可受控失败，也不让请求无限挂起。 */
 export const SHARE_CODE_DO_TIMEOUT_MS = 800;
 
+/** `/api/ping` 的请求体上限：唯一合法体是 4 字节的 `ping`。 */
+export const PING_MAX_BODY_BYTES = 64;
+
 /** Cloudflare 短期 TURN 凭证的 TTL 与取值边界（秒）。 */
 export const DEFAULT_CF_TURN_TTL_SECONDS = 3600;
 export const MIN_CF_TURN_TTL_SECONDS = 60;

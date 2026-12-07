@@ -716,3 +716,51 @@ test('/api/share-code：lookup 429 优先透传 store 的 Retry-After', async ()
   const zero = await lookup('203.0.113.95');
   assert.equal(zero.headers.get('Retry-After'), '5');
 });
+
+test('/api/ping：跨站 Origin 被拒，同源 ping 仍回 pong', async () => {
+  const entry = await createEntry();
+
+  const crossSite = await entry.call(
+    request('/api/ping', { method: 'POST', body: 'ping', origin: 'https://evil.example' })
+  );
+  assert.equal(crossSite.status, 403);
+  assert.deepEqual(await crossSite.json(), { error: 'Forbidden' });
+
+  const sameOrigin = await entry.call(request('/api/ping', { method: 'POST', body: 'ping' }));
+  assert.equal(sameOrigin.status, 200);
+  assert.equal(await sameOrigin.text(), 'pong');
+});
+
+test('/api/ping：GET 405，非法/超大 body 分别 400/413', async () => {
+  const entry = await createEntry();
+
+  const get = await entry.call(request('/api/ping'));
+  assert.equal(get.status, 405);
+  assert.equal(get.headers.get('Allow'), 'POST');
+
+  const wrong = await entry.call(request('/api/ping', { method: 'POST', body: 'pong' }));
+  assert.equal(wrong.status, 400);
+
+  const oversized = await entry.call(request('/api/ping', { method: 'POST', body: 'x'.repeat(5000) }));
+  assert.equal(oversized.status, 413);
+});
+
+test('/api/ping：单 IP 超过 120 次/60s 后 429 并带 Retry-After', async () => {
+  const entry = await createEntry();
+  const ping = (): Promise<FakeResponse> =>
+    entry.call(
+      request('/api/ping', {
+        method: 'POST',
+        body: 'ping',
+        headers: { [CF_IP_HEADER]: '203.0.113.210' },
+      })
+    );
+
+  for (let i = 0; i < 120; i += 1) {
+    const allowed = await ping();
+    assert.equal(allowed.status, 200, `第 ${i + 1} 次 ping 应放行`);
+  }
+  const limited = await ping();
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get('Retry-After')) >= 1);
+});

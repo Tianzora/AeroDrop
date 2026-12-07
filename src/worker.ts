@@ -5,6 +5,7 @@ import {
   ICE_LIMIT_DO_TIMEOUT_MS,
   MAX_CF_TURN_TTL_SECONDS,
   MIN_CF_TURN_TTL_SECONDS,
+  PING_MAX_BODY_BYTES,
   SHARE_CODE_DO_TIMEOUT_MS,
   SHARE_CODE_REVOKE_MAX_GRACE_MS,
   SIGNALING_QUOTA_UNAVAILABLE_RETRY_AFTER_SECONDS,
@@ -33,6 +34,7 @@ import {
   type ShareCodeRecord,
 } from '../services/shareCodeRegistry.ts';
 import { createIceConfigGlobalLimiter } from '../services/iceConfigGlobalRateLimit.ts';
+import { readLimitedBody } from '../services/signaling/limitedRequestBody';
 import {
   createShareCodeRateLimiters,
   getShareCodeRetryAfterSeconds,
@@ -239,6 +241,10 @@ const SIGNALING_SESSION_BINDING_PATH = '/internal/session-binding';
 
 // Per-isolate budget for TURN credential issuance; see iceConfigRateLimitPolicy.
 const iceConfigRateLimiter = createIceConfigRateLimiter();
+
+// /api/ping 与 ICE 配置同量级（120 次/60s/isolate），直接复用同一限流工厂；
+// 若将来两者预算需要分化，再拆独立策略。
+const pingRateLimiter = createIceConfigRateLimiter();
 
 // /api/share-code 的固定窗口预算（POST 10/10s、GET 30/10s）。
 const shareCodeRateLimiters = createShareCodeRateLimiters();
@@ -554,6 +560,9 @@ const handleNetworkCheck = (request: Request): Response => {
 };
 
 const handlePing = async (request: Request): Promise<Response> => {
+  if (!isAllowedSameOriginRequest(request)) {
+    return json({ error: 'Forbidden' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
   if (request.method !== 'POST') {
     return new Response('Method Not Allowed', {
       status: 405,
@@ -563,8 +572,24 @@ const handlePing = async (request: Request): Promise<Response> => {
     });
   }
 
-  const body = await request.text();
-  if (body !== 'ping') {
+  const rateLimit = pingRateLimiter.consume(resolveSignalingClientKey(request.headers), Date.now());
+  if (!rateLimit.allowed) {
+    return new Response('Too Many Requests', {
+      status: 429,
+      headers: {
+        'Retry-After': String(getIceConfigRetryAfterSeconds(rateLimit.retryAfterMs)),
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  const body = await readLimitedBody(request, PING_MAX_BODY_BYTES);
+  if (!body.ok) {
+    return body.tooLarge
+      ? new Response('Payload Too Large', { status: 413, headers: { 'Cache-Control': 'no-store' } })
+      : new Response('Bad Request', { status: 400 });
+  }
+  if (new TextDecoder().decode(body.bytes) !== 'ping') {
     return new Response('Bad Request', { status: 400 });
   }
 
