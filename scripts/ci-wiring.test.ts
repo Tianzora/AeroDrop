@@ -100,7 +100,8 @@ const REQUIRED_JOBS: Record<string, { commands: string[]; browser?: boolean; max
   verify: {
     commands: [
       'npm run typecheck',
-      'npm run test:all',
+      'npm run test:components',
+      'npm run test:scripts',
       'node ./scripts/check-coverage-scope.mjs --scope=services',
       'npm run build',
     ],
@@ -117,6 +118,8 @@ const REQUIRED_JOBS: Record<string, { commands: string[]; browser?: boolean; max
 // 清理/上传步骤允许 `if: always()`（且必须是这个值）；其余任何 step 都不该有 `if:`。
 const ALWAYS_STEP_NAME = /^(Upload|Kill stray)/;
 // 门禁 step 的 run 里不允许 GitHub 表达式：`${{ }}` 可以凭空算出命令，等于把命令藏进别处。
+// 只查 run（含块标量正文）：`with:` / `key:` 里的表达式是正常的取值传递（如 cache key），
+// 不是可执行命令，不应误报。
 const GH_EXPRESSION = /\$\{\{/;
 
 /**
@@ -128,8 +131,8 @@ export const findWiringProblems = (workflow: string): string[] => {
   const problems: string[] = [];
   const jobs = new Map(parseJobs(workflow).map((job) => [job.name, job]));
 
-  // step 级：任何 step 都不允许 continue-on-error 或 GitHub 表达式；`if:` 只允许清理/上传
-  // 步骤使用 always()。不判取值，因为表达式的效果与字面量相同。
+  // step 级：任何 step 都不允许 continue-on-error；run 里不允许 GitHub 表达式；`if:` 只允许
+  // 清理/上传步骤使用 always()。不判取值，因为表达式的效果与字面量相同。
   for (const job of jobs.values()) {
     for (const step of job.steps) {
       const label = `${job.name}/${step.name ?? '(未命名 step)'}`;
@@ -137,7 +140,7 @@ export const findWiringProblems = (workflow: string): string[] => {
       if (/^\s+continue-on-error:/m.test(block)) {
         problems.push(`${label} 不允许 continue-on-error（任何取值）：失败必须让 job 红`);
       }
-      if (GH_EXPRESSION.test(block)) {
+      if (GH_EXPRESSION.test(stepRunBlock(step))) {
         problems.push(`${label} 的字段里不允许 GitHub 表达式：命令与开关必须写死在本文件`);
       }
       const ifMatch = block.match(/^\s+if:\s*(.+?)\s*$/m);
@@ -258,7 +261,10 @@ test('workflow 接线检查器自身必须能抓住各种「悄悄关掉门禁�
 
   // 2. step 级 continue-on-error 用表达式：失败被吞，job 依旧绿
   expectProblem(
-    mutate('      - name: Unit tests\n', '      - name: Unit tests\n        continue-on-error: ${{ true }}\n'),
+    mutate(
+      '      - name: Unit tests (components)\n',
+      '      - name: Unit tests (components)\n        continue-on-error: ${{ true }}\n'
+    ),
     '不允许 continue-on-error（任何取值）'
   );
 

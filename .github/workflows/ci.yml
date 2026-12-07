@@ -1,6 +1,12 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    # 纯文档改动不跑构建/浏览器套件；PR 仍然全量跑（required checks 不能被路径过滤）。
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  pull_request:
 
 # 同一分支/PR 的新提交取消上一轮构建，避免排队烧分钟数。
 concurrency:
@@ -32,8 +38,13 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Unit tests
-        run: npm run test:all
+      # services 套件不在这里跑：下面的 coverage gate 会带着覆盖率再跑一遍，重复跑只是
+      # 把同一批测试烧两次时钟。components / scripts 与覆盖率无关，留在 verify 里。
+      - name: Unit tests (components)
+        run: npm run test:components
+
+      - name: Unit tests (scripts)
+        run: npm run test:scripts
 
       # 覆盖率门槛用 node:test 内置能力，不引入依赖；阈值与白名单都在 scripts/check-coverage-scope.mjs。
       # 这一步做三件事：跑一遍 services/src 的覆盖率报告、用 git 清单要求每个生产源文件都出现在
@@ -114,6 +125,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Playwright 浏览器二进制按版本缓存（key 含实际 --version），避免每个 job 都从 CDN 拉一遍。
+      - name: Resolve Playwright version
+        run: echo "PLAYWRIGHT_VERSION=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_ENV"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ env.PLAYWRIGHT_VERSION }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
+
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
@@ -160,6 +183,17 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Resolve Playwright version
+        run: echo "PLAYWRIGHT_VERSION=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_ENV"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ env.PLAYWRIGHT_VERSION }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
 
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
