@@ -117,13 +117,20 @@ test('tab 与 panel 用 id/aria-controls 配对，且仅激活项进入 tab 序�
   const panels = [...markup.matchAll(/<div[^>]*role="tabpanel"[^>]*>/g)].map((match) => match[0]);
 
   assert.equal(tabs.length, 2);
-  assert.equal(panels.length, 2);
-  for (const tag of [...tabs, ...panels]) {
+  // 同一时刻只渲染激活 tab 对应的面板。
+  assert.equal(panels.length, 1);
+  for (const tag of tabs) {
     assert.match(tag, /id="[^"]+"/);
-    assert.match(tag, /aria-(controls|labelledby)="[^"]+"/);
+    assert.match(tag, /aria-controls="[^"]+"/);
   }
   assert.equal(tabs.filter((tag) => tag.includes('tabindex="0"')).length, 1);
   assert.equal(tabs.filter((tag) => tag.includes('tabindex="-1"')).length, 1);
+
+  const activeTab = tabs.find((tag) => tag.includes('tabindex="0"'));
+  const controls = activeTab ? /aria-controls="([^"]+)"/.exec(activeTab)?.[1] : undefined;
+  assert.ok(controls, '激活 tab 缺少 aria-controls');
+  assert.ok(panels[0]?.includes(`id="${controls}"`), '面板 id 未与激活 tab 配对');
+  assert.match(panels[0] ?? '', /aria-labelledby="[^"]+"/);
 });
 
 test('观看端有历史消息时显示「加入前的消息」分隔，且按在线人数显示房间人数', () => {
