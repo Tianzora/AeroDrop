@@ -261,3 +261,15 @@ WS 凭证移出 URL query（`Sec-WebSocket-Protocol`）、读路径不再写库�
 - 已知债务（发送卡重复信息、共享空态解释按钮、`slate-400` 对比度等）记录在 `patterns.md` §11，作为第一轮视觉优化的输入。
 
 状态: 进行中（框架文档已建立；首轮 UI 细节、共享页宿主/观看两卡重构与动画计数已完成，继续按实际使用反馈微调）
+
+## 阶段 20：前端审计修复（2026-12-07）
+
+对应 `docs/design-scale-out.md` §8.22 的本轮实测。
+
+目标：修掉审计报告里的可访问性与首屏体积问题，不触碰信令与传输契约。
+
+- viewport 解除禁止缩放；信息性小字提到 WCAG AA 对比度；贴底元素让出安全区。
+- `Sender` / `Receiver` / `ScreenShare` 改 `React.lazy`，主 chunk 降到 261.86 kB，`chunkSizeWarningLimit` 回到 500。
+- GooeyNav 订阅 reduced-motion 变化并修正导航语义；互动卡 tab 补齐 ARIA 关联与方向键；品牌区改为按钮。
+
+状态: 本地分支 `audit/frontend` 已完成并验证，待合并。
