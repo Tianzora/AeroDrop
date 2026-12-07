@@ -693,9 +693,13 @@ const handleShareCodeLookup = async (request: Request, env: Env): Promise<Respon
     return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.notFoundOrExpired }, 404);
   }
   if (storeResponse.status === 429) {
-    // 全局未知码预算在 shard 0 里判定；把 Retry-After 原样交给调用方，客户端才能退避。
+    // 全局未知码预算在 shard 0 里判定；优先透传 store 的 Retry-After，缺失/非法才回退常量。
+    const storeRetryAfter = storeResponse.headers.get('Retry-After')?.trim() ?? '';
+    const retryAfterSeconds = /^\d+$/.test(storeRetryAfter) && Number(storeRetryAfter) >= 1
+      ? Number(storeRetryAfter)
+      : SHARE_CODE_UNKNOWN_LOOKUP_RETRY_AFTER_SECONDS;
     return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.rateLimited }, 429, {
-      'Retry-After': String(SHARE_CODE_UNKNOWN_LOOKUP_RETRY_AFTER_SECONDS),
+      'Retry-After': String(retryAfterSeconds),
     });
   }
   if (!storeResponse.ok) {

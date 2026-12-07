@@ -682,3 +682,37 @@ test('/api/share-code：存储 RPC 挂起时按超时返回受控 503', async ()
   assert.deepEqual(await response.json(), { error: SHARE_CODE_ERROR_MESSAGES.lookupFailed });
   assert.ok(Date.now() - startedAt >= 700, '存储 RPC 必须有超时，而不是无限挂起');
 });
+
+test('/api/share-code：lookup 429 优先透传 store 的 Retry-After', async () => {
+  const entry = await createEntry();
+  let retryAfter: string | null = '17';
+  entry.env.SIGNALING_HUB = {
+    idFromName: () => 'fake-hub',
+    get: () => ({
+      fetch: async () =>
+        new Response(null, {
+          status: 429,
+          headers: retryAfter === null ? {} : { 'Retry-After': retryAfter },
+        }),
+    }),
+  };
+
+  const lookup = async (ip: string): Promise<FakeResponse> =>
+    entry.call(request('/api/share-code?code=123456', { headers: { [CF_IP_HEADER]: ip } }));
+
+  const passthrough = await lookup('203.0.113.92');
+  assert.equal(passthrough.status, 429);
+  assert.equal(passthrough.headers.get('Retry-After'), '17');
+
+  retryAfter = null;
+  const fallback = await lookup('203.0.113.93');
+  assert.equal(fallback.headers.get('Retry-After'), '5');
+
+  retryAfter = 'abc';
+  const invalid = await lookup('203.0.113.94');
+  assert.equal(invalid.headers.get('Retry-After'), '5');
+
+  retryAfter = '0';
+  const zero = await lookup('203.0.113.95');
+  assert.equal(zero.headers.get('Retry-After'), '5');
+});
