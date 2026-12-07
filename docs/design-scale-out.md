@@ -455,6 +455,8 @@ P1/P2/P3 与 P4/P5 是两条互不依赖的线，可以并行，但不要在同�
 - `components/Receiver.tsx`（3367 行）仍因 streamsaver 在模块顶层读 `document` 而无法在 Node 里 import，只能靠 Playwright 覆盖（`ScreenShare.tsx` / `Sender.tsx` 已可通过惰性信令基址 import，只是没有渲染层测试）；`noUncheckedIndexedAccess` 实测 200 个错误，本轮未启用。
 - 活跃分享口令行没有全局上限（安全评审判为低危可用性项）：每个 IP 10 次/10s、24h TTL，多 IP 可持续占码。
 
+2026-12-07 复核（§8.22）：§8.8 的结构债快照仍是当时的数字；当前 `Receiver.tsx` 3367 行、`ScreenShare.tsx` 3496 行、`Sender.tsx` 1670 行，ScreenShare/Sender 已由 SSR 渲染冒烟进入覆盖率分母，Receiver 仍是唯一白名单；`noUncheckedIndexedAccess` 仍为 200 错。
+
 ## 8.9 第七轮复评后的补齐（2026-11-14）
 
 三项复评：安全 **88**（`reachable_95: yes`）、产品 **88**、工程 **93**。三边缺口按下表补齐；本轮不再新增依赖、不改 `package.json`。
@@ -489,6 +491,8 @@ P1/P2/P3 与 P4/P5 是两条互不依赖的线，可以并行，但不要在同�
 | **D** `docs/ROADMAP-next.md` 过度声明「CI 覆盖率与 E2E job 完成」 | 改写为准确的三段式：`verify`（typecheck + 单测 + 两个 scope 的分母守卫 + build）、`e2e`（chromium，只跑 sender-sharing / receiver-recovery）、`e2e-product`（真实 workerd + product config），并写明 CI **不拦** Cloudflare Git 集成部署，除非在分支保护里设为必需检查 | 文档与 `ci.yml` 的 job 名一一对应 |
 | **C**（未修，记录）结构债：`components/Receiver.tsx` 3367 行、`ScreenShare.tsx` 2823 行、`Sender.tsx` 1670 行；生产代码 16 处 `as any` 分布在 `ScreenShare.tsx` 11、`Sender.tsx` 2、`services/send/sendFileSequence.ts` 1、`services/peerRuntime.ts` 1、`services/crc32.worker.ts` 1；`noUncheckedIndexedAccess` 实测 200 个错误 | 本轮不拆（拆 3000 行组件超出「补齐复评缺口」的范围，且会与产品修复抢同一批行）；`noUncheckedIndexedAccess` 实测超门槛不启用 | 数字记在本表，供下一阶段立项 |
 
+2026-12-07 复核（§8.22）：§8.9 表格 C 行是当轮快照；当前结构债数字为 `ScreenShare.tsx` 3496 行，生产 `as any` 12 处（ScreenShare 7 / Sender 2 / sendFileSequence 1 / peerRuntime 1 / crc32.worker 1），以 `scripts/debt-budget.test.ts` 的上限为准。
+
 ## 8.10 第八轮补齐（2026-11-14）
 
 第七轮复评为安全 90 / 产品 91 / 工程 91，三条都判「未达 95」。本轮按评审给的 must-fix 逐条收口。
@@ -522,6 +526,8 @@ P1/P2/P3 与 P4/P5 是两条互不依赖的线，可以并行，但不要在同�
 - 观众侧 `peer-unavailable` 先 3 秒有限重试一次，仍失败才落「分享暂时不可用」终态（§8.10 MF1）：分享端重建窗口内不再被误判为死链，但重试只有一次，长于 3 秒的重建仍会让观众看到终态提示。
 - `retryAfterMs` 没有上限 clamp；DO-to-DO fetch 没有显式超时（依赖运行时）。
 - 千行组件（Receiver 3367、ScreenShare 2823、Sender 1670）与 `noUncheckedIndexedAccess`（200 错）未处理；生产 16 处 `as any` 仍在。
+
+2026-12-07 复核（§8.22）：§8.10 表格里的 `as any` 16 处、ScreenShare 2823 行是当轮快照；当前为 12 处、3496 行，覆盖率门槛见 §8.22。
 
 ## 8.11 第九轮复评后的补齐（2026-11-14，复评基线 86 / 92 / 85）
 
