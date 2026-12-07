@@ -5,6 +5,8 @@ import {
   ICE_LIMIT_DO_TIMEOUT_MS,
   MAX_CF_TURN_TTL_SECONDS,
   MIN_CF_TURN_TTL_SECONDS,
+  PING_MAX_BODY_BYTES,
+  SHARE_CODE_DO_TIMEOUT_MS,
   SHARE_CODE_REVOKE_MAX_GRACE_MS,
   SIGNALING_QUOTA_UNAVAILABLE_RETRY_AFTER_SECONDS,
   SIGNALING_SHARE_CODE_LOOKUP_UNAVAILABLE_RETRY_AFTER_SECONDS,
@@ -32,6 +34,7 @@ import {
   type ShareCodeRecord,
 } from '../services/shareCodeRegistry.ts';
 import { createIceConfigGlobalLimiter } from '../services/iceConfigGlobalRateLimit.ts';
+import { readLimitedBody } from '../services/signaling/limitedRequestBody';
 import {
   createShareCodeRateLimiters,
   getShareCodeRetryAfterSeconds,
@@ -90,7 +93,10 @@ import {
 } from '../services/signaling/sessionStore';
 import { assessNetworkRisk, type NetworkRiskReason } from '../services/signaling/networkRisk';
 import { applyResponsePolicies } from '../services/signaling/httpPolicy';
-import { isAllowedSameOriginRequest } from '../services/signaling/httpOriginPolicy';
+import {
+  isAllowedSameOriginRequest,
+  isAllowedSameOriginWriteRequest,
+} from '../services/signaling/httpOriginPolicy';
 import { readShareCodeBody } from '../services/signaling/shareCodeBody';
 import {
   parsePositiveInt,
@@ -238,6 +244,10 @@ const SIGNALING_SESSION_BINDING_PATH = '/internal/session-binding';
 
 // Per-isolate budget for TURN credential issuance; see iceConfigRateLimitPolicy.
 const iceConfigRateLimiter = createIceConfigRateLimiter();
+
+// /api/ping 与 ICE 配置同量级（120 次/60s/isolate），直接复用同一限流工厂；
+// 若将来两者预算需要分化，再拆独立策略。
+const pingRateLimiter = createIceConfigRateLimiter();
 
 // /api/share-code 的固定窗口预算（POST 10/10s、GET 30/10s）。
 const shareCodeRateLimiters = createShareCodeRateLimiters();
@@ -535,6 +545,9 @@ const handleSignalingUpgrade = async (request: Request, env: Env): Promise<Respo
 };
 
 const handleNetworkCheck = (request: Request): Response => {
+  if (!isAllowedSameOriginRequest(request)) {
+    return json({ error: 'Forbidden' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
   const networkRisk = assessNetworkRisk(request);
   return json(
     {
@@ -553,6 +566,9 @@ const handleNetworkCheck = (request: Request): Response => {
 };
 
 const handlePing = async (request: Request): Promise<Response> => {
+  if (!isAllowedSameOriginRequest(request)) {
+    return json({ error: 'Forbidden' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
   if (request.method !== 'POST') {
     return new Response('Method Not Allowed', {
       status: 405,
@@ -562,8 +578,24 @@ const handlePing = async (request: Request): Promise<Response> => {
     });
   }
 
-  const body = await request.text();
-  if (body !== 'ping') {
+  const rateLimit = pingRateLimiter.consume(resolveSignalingClientKey(request.headers), Date.now());
+  if (!rateLimit.allowed) {
+    return new Response('Too Many Requests', {
+      status: 429,
+      headers: {
+        'Retry-After': String(getIceConfigRetryAfterSeconds(rateLimit.retryAfterMs)),
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  const body = await readLimitedBody(request, PING_MAX_BODY_BYTES);
+  if (!body.ok) {
+    return body.tooLarge
+      ? new Response('Payload Too Large', { status: 413, headers: { 'Cache-Control': 'no-store' } })
+      : new Response('Bad Request', { status: 400 });
+  }
+  if (new TextDecoder().decode(body.bytes) !== 'ping') {
     return new Response('Bad Request', { status: 400 });
   }
 
@@ -585,20 +617,33 @@ const shareCodeRateLimitedResponse = (retryAfterMs: number): Response =>
     { 'Retry-After': String(getShareCodeRetryAfterSeconds(retryAfterMs)) }
   );
 
-const callShareCodeStore = async (env: Env, body: Record<string, unknown>): Promise<Response> => {
-  const hubId = env.SIGNALING_HUB.idFromName(SIGNALING_DO_NAME);
-  const stub = env.SIGNALING_HUB.get(hubId);
-  return stub.fetch(
-    new Request(SHARE_CODE_DO_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-  );
+const callShareCodeStore = async (env: Env, body: Record<string, unknown>): Promise<Response | null> => {
+  try {
+    const hubId = env.SIGNALING_HUB.idFromName(SIGNALING_DO_NAME);
+    const stub = env.SIGNALING_HUB.get(hubId);
+    return await stub.fetch(
+      new Request(SHARE_CODE_DO_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(SHARE_CODE_DO_TIMEOUT_MS),
+      })
+    );
+  } catch {
+    return null;
+  }
+};
+
+const readStoreJson = async (response: Response): Promise<unknown | null> => {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
 };
 
 const handleShareCodeCreate = async (request: Request, env: Env): Promise<Response> => {
-  if (!isAllowedSameOriginRequest(request)) {
+  if (!isAllowedSameOriginWriteRequest(request)) {
     return shareCodeJson({ error: 'Forbidden' }, 403);
   }
   if (request.method !== 'POST') {
@@ -633,6 +678,9 @@ const handleShareCodeCreate = async (request: Request, env: Env): Promise<Respon
     ...(validated.code ? { code: validated.code } : {}),
     ...(validated.ttlMs ? { ttlMs: validated.ttlMs } : {}),
   });
+  if (storeResponse === null) {
+    return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.allocationFailed }, 503);
+  }
   if (storeResponse.status === 409) {
     return shareCodeJson(SHARE_CODE_TAKEN_BODY, 409);
   }
@@ -640,7 +688,11 @@ const handleShareCodeCreate = async (request: Request, env: Env): Promise<Respon
     return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.allocationFailed }, 503);
   }
 
-  return shareCodeJson(await storeResponse.json());
+  const data = await readStoreJson(storeResponse);
+  if (data === null) {
+    return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.allocationFailed }, 503);
+  }
+  return shareCodeJson(data);
 };
 
 const handleShareCodeLookup = async (request: Request, env: Env): Promise<Response> => {
@@ -665,20 +717,31 @@ const handleShareCodeLookup = async (request: Request, env: Env): Promise<Respon
   }
 
   const storeResponse = await callShareCodeStore(env, { op: 'lookup', code });
+  if (storeResponse === null) {
+    return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.lookupFailed }, 503);
+  }
   if (storeResponse.status === 404) {
     return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.notFoundOrExpired }, 404);
   }
   if (storeResponse.status === 429) {
-    // 全局未知码预算在 shard 0 里判定；把 Retry-After 原样交给调用方，客户端才能退避。
+    // 全局未知码预算在 shard 0 里判定；优先透传 store 的 Retry-After，缺失/非法才回退常量。
+    const storeRetryAfter = storeResponse.headers.get('Retry-After')?.trim() ?? '';
+    const retryAfterSeconds = /^\d+$/.test(storeRetryAfter) && Number(storeRetryAfter) >= 1
+      ? Number(storeRetryAfter)
+      : SHARE_CODE_UNKNOWN_LOOKUP_RETRY_AFTER_SECONDS;
     return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.rateLimited }, 429, {
-      'Retry-After': String(SHARE_CODE_UNKNOWN_LOOKUP_RETRY_AFTER_SECONDS),
+      'Retry-After': String(retryAfterSeconds),
     });
   }
   if (!storeResponse.ok) {
     return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.lookupFailed }, 503);
   }
 
-  return shareCodeJson(await storeResponse.json());
+  const data = await readStoreJson(storeResponse);
+  if (data === null) {
+    return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.lookupFailed }, 503);
+  }
+  return shareCodeJson(data);
 };
 
 const handleShareCodeCredentialAction = async (
@@ -687,7 +750,7 @@ const handleShareCodeCredentialAction = async (
   rawCode: string,
   op: 'revoke' | 'resume'
 ): Promise<Response> => {
-  if (!isAllowedSameOriginRequest(request)) {
+  if (!isAllowedSameOriginWriteRequest(request)) {
     return shareCodeJson({ error: 'Forbidden' }, 403);
   }
   if (request.method !== 'POST') {
@@ -736,6 +799,9 @@ const handleShareCodeCredentialAction = async (
     secretHash,
     ...(graceMs > 0 ? { graceMs } : {}),
   });
+  if (storeResponse === null) {
+    return shareCodeJson({ error: shareCodeErrorMessage(op) }, 503);
+  }
   if (storeResponse.status === 403) {
     return shareCodeJson(SHARE_CODE_FORBIDDEN_BODY, 403);
   }
@@ -746,7 +812,11 @@ const handleShareCodeCredentialAction = async (
     return shareCodeJson({ error: shareCodeErrorMessage(op) }, 503);
   }
 
-  return shareCodeJson(await storeResponse.json());
+  const data = await readStoreJson(storeResponse);
+  if (data === null) {
+    return shareCodeJson({ error: shareCodeErrorMessage(op) }, 503);
+  }
+  return shareCodeJson(data);
 };
 
 const handleShareCodeRevoke = (request: Request, env: Env, rawCode: string): Promise<Response> =>
@@ -1476,13 +1546,20 @@ export class SignalingHub extends DurableObject<Env> {
           this.ctx.waitUntil(this.renewSignalingSessionSlot(activeSlotId));
         }
       }
-      ws.send(
-        JSON.stringify({
-          type: 'pong',
-          ts: payload.ts,
-          sourcePeerId: this.peerBySocket.get(ws) || undefined,
-        } satisfies SignalingEnvelope)
-      );
+      // socket 可能刚在续期 await 期间关闭：此时 send 会同步抛未处理异常。
+      if (ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(
+            JSON.stringify({
+              type: 'pong',
+              ts: payload.ts,
+              sourcePeerId: this.peerBySocket.get(ws) || undefined,
+            } satisfies SignalingEnvelope)
+          );
+        } catch {
+          // The peer may already be closed.
+        }
+      }
       return;
     }
 

@@ -1,3 +1,5 @@
+import { METADATA_CHUNK_LIMITS } from '../../constants/transfer.ts';
+
 /**
  * 分片 METADATA 的重组状态机（从 Receiver 组件里抽出来，便于单测与复用）。
  *
@@ -27,11 +29,15 @@ type Buffer = {
   transferId: string;
   total: number;
   received: number;
+  bytes: number;
   chunks: Map<number, string>;
 };
 
 const isChunkIndex = (value: unknown, total: number): value is number =>
   Number.isInteger(value) && (value as number) >= 0 && (value as number) < total;
+
+const utf8Encoder = new TextEncoder();
+const utf8ByteLength = (text: string): number => utf8Encoder.encode(text).length;
 
 export const createMetadataChunkAssembler = (): MetadataChunkAssembler => {
   let buffer: Buffer | null = null;
@@ -52,19 +58,31 @@ export const createMetadataChunkAssembler = (): MetadataChunkAssembler => {
       const total = Number.isInteger(chunk?.total) ? (chunk?.total as number) : -1;
       const data = typeof chunk?.data === 'string' ? chunk.data : null;
 
-      if (!transferId || total <= 0 || !isChunkIndex(chunk?.index, total) || data === null) {
+      if (
+        !transferId ||
+        total <= 0 ||
+        total > METADATA_CHUNK_LIMITS.MAX_TOTAL_CHUNKS ||
+        !isChunkIndex(chunk?.index, total) ||
+        data === null
+      ) {
         reset();
         return { status: 'invalid', reason: 'malformed' };
       }
 
       const index = chunk!.index as number;
       if (!buffer || buffer.transferId !== transferId || buffer.total !== total) {
-        buffer = { transferId, total, received: 0, chunks: new Map() };
+        buffer = { transferId, total, received: 0, bytes: 0, chunks: new Map() };
       }
 
       const active = buffer as Buffer;
       if (!active.chunks.has(index)) {
+        const addedBytes = utf8ByteLength(data);
+        if (active.bytes + addedBytes > METADATA_CHUNK_LIMITS.MAX_TOTAL_BYTES) {
+          reset();
+          return { status: 'invalid', reason: 'malformed' };
+        }
         active.chunks.set(index, data);
+        active.bytes += addedBytes;
         active.received += 1;
       }
 

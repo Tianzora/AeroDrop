@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createMetadataChunkAssembler } from './metadataChunkAssembler.ts';
+import { METADATA_CHUNK_LIMITS } from '../../constants/transfer.ts';
 
 const json = JSON.stringify({ files: [{ name: '季度报告.xlsx', size: 3 }], totalSize: 3, protocolVersion: 4 });
 const third = Math.ceil(json.length / 3);
@@ -64,4 +65,57 @@ test('reports incomplete when the count matches but an index is missing', () => 
   // total 变成 2 但收到的 index 是 2（越界已被 malformed 拦截），这里用重复计数构造缺口：
   assembler.push({ transferId, index: 1, total: 2, data: chunks[1] });
   assert.equal(assembler.push({ transferId: 'metadata-gap', index: 0, total: 3, data: 'tail' }).status, 'pending');
+});
+
+test('reassembles a normal 2-chunk message after the limits were added', () => {
+  const assembler = createMetadataChunkAssembler();
+  const transferId = 'metadata-normal';
+  assert.equal(assembler.push({ transferId, index: 0, total: 2, data: chunks[0] }).status, 'pending');
+  const done = assembler.push({ transferId, index: 1, total: 2, data: chunks[1] });
+  assert.equal(done.status, 'complete');
+  assert.equal(done.status === 'complete' && done.json, chunks[0] + chunks[1]);
+});
+
+test('rejects a declared total above MAX_TOTAL_CHUNKS and clears the buffer', () => {
+  const assembler = createMetadataChunkAssembler();
+  const transferId = 'metadata-too-many';
+  assert.equal(assembler.push({ transferId, index: 0, total: 2, data: chunks[0] }).status, 'pending');
+
+  const result = assembler.push({
+    transferId,
+    index: 0,
+    total: METADATA_CHUNK_LIMITS.MAX_TOTAL_CHUNKS + 1,
+    data: 'x',
+  });
+  assert.deepEqual(result, { status: 'invalid', reason: 'malformed' });
+  assert.deepEqual(assembler.getState(), { transferId: null, received: 0, total: 0 });
+});
+
+test('rejects cumulative payload bytes above MAX_TOTAL_BYTES (counts UTF-8 bytes, not code units)', () => {
+  const assembler = createMetadataChunkAssembler();
+  const transferId = 'metadata-too-large';
+
+  // 第一片把预算用掉上限 - 1 字节；第二片是多字节字符（3 字节），累计必然越界。
+  const nearlyFull = 'a'.repeat(METADATA_CHUNK_LIMITS.MAX_TOTAL_BYTES - 1);
+  assert.equal(assembler.push({ transferId, index: 0, total: 2, data: nearlyFull }).status, 'pending');
+
+  const result = assembler.push({ transferId, index: 1, total: 2, data: '你' });
+  assert.deepEqual(result, { status: 'invalid', reason: 'malformed' });
+  assert.deepEqual(assembler.getState(), { transferId: null, received: 0, total: 0 });
+});
+
+test('is reusable after a limit rejection', () => {
+  const assembler = createMetadataChunkAssembler();
+  const transferId = 'metadata-reuse';
+  assembler.push({
+    transferId,
+    index: 0,
+    total: METADATA_CHUNK_LIMITS.MAX_TOTAL_CHUNKS + 1,
+    data: 'x',
+  });
+
+  assert.equal(assembler.push({ transferId, index: 0, total: 2, data: chunks[0] }).status, 'pending');
+  const done = assembler.push({ transferId, index: 1, total: 2, data: chunks[1] });
+  assert.equal(done.status, 'complete');
+  assert.equal(done.status === 'complete' && done.json, chunks[0] + chunks[1]);
 });

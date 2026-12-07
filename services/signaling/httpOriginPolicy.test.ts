@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { isAllowedSameOriginRequest } from './httpOriginPolicy.ts';
+import { isAllowedSameOriginRequest, isAllowedSameOriginWriteRequest } from './httpOriginPolicy.ts';
 
 const ORIGIN = 'https://drop.example';
 
@@ -75,6 +75,36 @@ test('判定基准是请求自身 URL 的 origin，不是硬编码域名', () =>
   );
   assert.equal(
     isAllowedSameOriginRequest(request({ Origin: 'http://127.0.0.1:8788' }, { url: 'http://127.0.0.1:8787/api/share-code' })),
+    false
+  );
+});
+
+test('写入口：严格同源 Origin 通过', () => {
+  assert.equal(isAllowedSameOriginWriteRequest(request({ Origin: ORIGIN })), true);
+});
+
+test('写入口：same-site 的 Sec-Fetch-Site 不再当同源（兄弟子域 CSRF）', () => {
+  // 读路径仍接受 same-site（保持既有兼容），写路径必须拒绝。
+  assert.equal(isAllowedSameOriginRequest(request({ 'Sec-Fetch-Site': 'same-site' })), true);
+  assert.equal(isAllowedSameOriginWriteRequest(request({ 'Sec-Fetch-Site': 'same-site' })), false);
+  assert.equal(isAllowedSameOriginWriteRequest(request({ 'Sec-Fetch-Site': 'same-origin' })), false);
+});
+
+test('写入口：无 Origin / Referer 一律拒绝', () => {
+  assert.equal(isAllowedSameOriginWriteRequest(request()), false);
+});
+
+test('写入口：无 Origin 但同源 Referer 通过；跨站 / 非法 Referer 拒绝', () => {
+  assert.equal(isAllowedSameOriginWriteRequest(request({ Referer: `${ORIGIN}/share?code=123456` })), true);
+  assert.equal(isAllowedSameOriginWriteRequest(request({ Referer: 'https://evil.example/page' })), false);
+  assert.equal(isAllowedSameOriginWriteRequest(request({ Referer: 'not-a-url' })), false);
+});
+
+test('写入口：跨站 Origin 即使带同源 Referer 也拒绝（Origin 优先，与读路径一致）', () => {
+  assert.equal(
+    isAllowedSameOriginWriteRequest(
+      request({ Origin: 'https://evil.example', Referer: `${ORIGIN}/share` })
+    ),
     false
   );
 });

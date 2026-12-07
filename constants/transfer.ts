@@ -164,6 +164,14 @@ export const METADATA_CHUNKING = {
   MAX_MESSAGE_BYTES: 96 * 1024,
 } as const;
 
+// 接收端重组上限。发送端单条分片 ≤ 96 KiB（METADATA_CHUNKING.MAX_MESSAGE_BYTES），
+// 64 片的理论上限约 6 MiB；这里取 64 片 / 4 MiB 作为兜底：正常元数据（文件清单）
+// 远小于此，超限一定是畸形或恶意输入，不能再让 Map 与字符串无界增长。
+export const METADATA_CHUNK_LIMITS = {
+  MAX_TOTAL_CHUNKS: 64,
+  MAX_TOTAL_BYTES: 4 * 1024 * 1024,
+} as const;
+
 export const EXPIRY_DURATIONS = {
   '10m': 10 * 60 * 1000,
   '1h': 60 * 60 * 1000,
