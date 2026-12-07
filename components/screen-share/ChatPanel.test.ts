@@ -111,6 +111,21 @@ test('聊天默认激活并排在语音前面，空态提示发第一条消息',
   assert.match(markup, /aria-selected="true"[^>]*>[\s\S]*?聊天/);
 });
 
+test('tab 与 panel 用 id/aria-controls 配对，且仅激活项进入 tab 序列', () => {
+  const markup = render({ connected: true });
+  const tabs = [...markup.matchAll(/<button[^>]*role="tab"[^>]*>/g)].map((match) => match[0]);
+  const panels = [...markup.matchAll(/<div[^>]*role="tabpanel"[^>]*>/g)].map((match) => match[0]);
+
+  assert.equal(tabs.length, 2);
+  assert.equal(panels.length, 2);
+  for (const tag of [...tabs, ...panels]) {
+    assert.match(tag, /id="[^"]+"/);
+    assert.match(tag, /aria-(controls|labelledby)="[^"]+"/);
+  }
+  assert.equal(tabs.filter((tag) => tag.includes('tabindex="0"')).length, 1);
+  assert.equal(tabs.filter((tag) => tag.includes('tabindex="-1"')).length, 1);
+});
+
 test('观看端有历史消息时显示「加入前的消息」分隔，且按在线人数显示房间人数', () => {
   const ts = new Date(2026, 0, 2, 9, 5).getTime();
   const markup = render({

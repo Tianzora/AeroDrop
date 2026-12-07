@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Headphones, MessageCircle, Mic, MicOff, PhoneOff, Send, Volume2 } from 'lucide-react';
@@ -159,6 +159,9 @@ export const MemberRow: React.FC<{ avatar: string; name: string; isSelf?: boolea
 /** 音量浮层宽度（px），定位夹取与渲染共用同一常量。 */
 export const VOLUME_POPOVER_WIDTH = 250;
 
+const TAB_ORDER = ['chat', 'voice'] as const;
+type ChatTab = (typeof TAB_ORDER)[number];
+
 export interface VolumePopoverLayoutInput {
   buttonRect: { left: number; width: number; top: number };
   viewportWidth: number;
@@ -315,6 +318,31 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [draft, setDraft] = useState('');
   // 聊天是主入口：默认落在「聊天」，语音始终需要用户主动点「加入语音」。
   const [activeTab, setActiveTab] = useState<'chat' | 'voice'>(initialTab ?? 'chat');
+  // tab 与 panel 的配对 id 用 useId 生成：演示台会同时挂载两份 App，写死 id 会重复。
+  const tabIdBase = useId().replace(/:/g, '');
+  const chatTabId = `${tabIdBase}-chat-tab`;
+  const voiceTabId = `${tabIdBase}-voice-tab`;
+  const chatPanelId = `${tabIdBase}-chat-panel`;
+  const voicePanelId = `${tabIdBase}-voice-panel`;
+  const tabRefs = useRef<Record<ChatTab, HTMLButtonElement | null>>({ chat: null, voice: null });
+
+  // WAI-ARIA tabs 模式：左右方向键循环切换，Home/End 跳首尾，焦点跟随激活项。
+  const selectTab = useCallback((next: ChatTab) => {
+    setActiveTab(next);
+    tabRefs.current[next]?.focus();
+  }, []);
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const index = TAB_ORDER.indexOf(activeTab);
+    let next: ChatTab | null = null;
+    if (event.key === 'ArrowRight') next = TAB_ORDER[(index + 1) % TAB_ORDER.length]!;
+    else if (event.key === 'ArrowLeft') next = TAB_ORDER[(index - 1 + TAB_ORDER.length) % TAB_ORDER.length]!;
+    else if (event.key === 'Home') next = TAB_ORDER[0];
+    else if (event.key === 'End') next = TAB_ORDER[TAB_ORDER.length - 1]!;
+    if (!next) return;
+    event.preventDefault();
+    selectTab(next);
+  };
   const listRef = useRef<HTMLDivElement | null>(null);
   const reduceMotion = useReducedMotion();
 
@@ -409,7 +437,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         <button
           type="button"
           role="tab"
+          id={chatTabId}
+          aria-controls={chatPanelId}
           aria-selected={activeTab === 'chat'}
+          tabIndex={activeTab === 'chat' ? 0 : -1}
+          ref={(element) => {
+            tabRefs.current.chat = element;
+          }}
+          onKeyDown={handleTabKeyDown}
           onClick={() => setActiveTab('chat')}
           className={`inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
             activeTab === 'chat' ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500 hover:bg-white/60'
@@ -426,7 +461,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         <button
           type="button"
           role="tab"
+          id={voiceTabId}
+          aria-controls={voicePanelId}
           aria-selected={activeTab === 'voice'}
+          tabIndex={activeTab === 'voice' ? 0 : -1}
+          ref={(element) => {
+            tabRefs.current.voice = element;
+          }}
+          onKeyDown={handleTabKeyDown}
           onClick={() => setActiveTab('voice')}
           className={`inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${
             activeTab === 'voice' ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500 hover:bg-white/60'
@@ -444,7 +486,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
       {activeTab === 'chat' ? (
         <>
-          <div ref={listRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="tabpanel" aria-label="聊天记录">
+          <div ref={listRef} id={chatPanelId} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" role="tabpanel" aria-labelledby={chatTabId}>
             {isViewer && messages.length > 0 && (
               <div className="flex justify-center">
                 <span className="rounded-full bg-slate-100 px-3 py-1 text-[11.5px] font-medium text-slate-500">加入前的消息</span>
@@ -526,7 +568,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           </div>
         </>
       ) : (
-        <div role="tabpanel" aria-label="房间语音" className="flex min-h-0 flex-1 flex-col gap-2 px-3 py-2.5">
+        <div id={voicePanelId} role="tabpanel" aria-labelledby={voiceTabId} className="flex min-h-0 flex-1 flex-col gap-2 px-3 py-2.5">
           <div className="flex shrink-0 items-center justify-between gap-2 px-1">
             <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400">语音成员</p>
             <p className="truncate text-[11px] text-slate-400">
