@@ -468,8 +468,10 @@ class BaseConnection<EventMap extends Record<string, Listener>> extends TinyEmit
 
   protected handleError(error: PeerRuntimeError): void {
     if (this.closed) return;
-    (this.emit as any)('error', error);
+    this.emitError(error);
   }
+
+  protected emitError(_error: PeerRuntimeError): void {}
 
   protected markOpen(): void {
     if (this.closed || this.open) return;
@@ -767,6 +769,10 @@ export class DataConnection extends BaseConnection<DataConnectionEvents> {
     this.dataChannel.send(JSON.stringify({ __type: JSON_ENVELOPE, payload: data }));
   }
 
+  protected override emitError(error: PeerRuntimeError): void {
+    this.emit('error', error);
+  }
+
   protected override emitClose(_cause: ConnectionCloseCause): void {
     this.emit('close');
   }
@@ -835,6 +841,10 @@ export class MediaConnection extends BaseConnection<MediaConnectionEvents> {
     const answer = await this.peerConnection.createAnswer();
     await this.peerConnection.setLocalDescription(answer);
     this.provider.forwardAnswer(this, answer);
+  }
+
+  protected override emitError(error: PeerRuntimeError): void {
+    this.emit('error', error);
   }
 
   protected override emitClose(cause: ConnectionCloseCause): void {

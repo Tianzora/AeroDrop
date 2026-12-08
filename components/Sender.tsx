@@ -806,7 +806,7 @@ export const Sender: React.FC<SenderProps> = ({ onNotification, deviceName, onBu
     const filesInfo = [];
     for (const f of files) {
         totalSize += f.size;
-        const name = f.fullPath || (f as any).webkitRelativePath || f.name;
+        const name = f.fullPath || f.webkitRelativePath || f.name;
         filesInfo.push({
             name: decodeFileName(name),
             size: f.size,
@@ -1067,7 +1067,7 @@ export const Sender: React.FC<SenderProps> = ({ onNotification, deviceName, onBu
           const conns = Array.from(activeConnections.current);
 
           conns.forEach((conn) => {
-              const dataChannel = (conn as any).dataChannel as RTCDataChannel | undefined;
+              const dataChannel = conn.dataChannel ?? undefined;
               const pc = conn.peerConnection;
 
               const dcState = dataChannel?.readyState;

@@ -202,7 +202,7 @@ export const runSendFileSequence = async (deps: SendFileSequenceDeps): Promise<v
       }
 
       const file = files[i];
-      const fName = file.fullPath || (file as any).webkitRelativePath || file.name;
+      const fName = file.fullPath || file.webkitRelativePath || file.name;
 
       let fileOffset = i === startFileIndex ? Math.min(Math.max(0, fileStartByteOffset), file.size) : 0;
       fileStartByteOffset = 0;

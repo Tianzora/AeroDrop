@@ -1,7 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-
-import streamSaver from 'streamsaver';
-streamSaver.mitm = '/mitm.html';
+type StreamSaverApi = typeof import('streamsaver');
+let streamSaverModulePromise: Promise<StreamSaverApi> | null = null;
+const loadStreamSaver = (): Promise<StreamSaverApi> => (streamSaverModulePromise ??= import('streamsaver').then((m) => {
+  const api = 'default' in m ? (m as { default: StreamSaverApi }).default : m;
+  api.mitm = '/mitm.html';
+  return api;
+}));
 import {
   TransferState,
   FileMetadata,
@@ -217,11 +221,9 @@ export const Receiver: React.FC<ReceiverProps> = ({ initialCode, onNotification,
   const [progress, setProgress] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [canResume, setCanResume] = useState(false);
-  
   const [currentFileName, setCurrentFileName] = useState<string>('');
   const [currentFileIndex, setCurrentFileIndex] = useState<number>(0);
   const [totalFiles, setTotalFiles] = useState<number>(0);
-
   const [downloadSpeed, setDownloadSpeed] = useState<string>('0 KB/s');
   const [downloadSpeedBytes, setDownloadSpeedBytes] = useState(0);
   const [eta, setEta] = useState<string>('--');
@@ -273,13 +275,12 @@ export const Receiver: React.FC<ReceiverProps> = ({ initialCode, onNotification,
   const receiverActivityTrackerRef = useRef(createSessionActivityTracker());
   const backgroundTimeoutGroupRef = useRef(createTimeoutGroup());
 
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
-  const isMobileDevice = /android|iphone|ipad|ipod/i.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const supportsSaveFilePicker = typeof window.showSaveFilePicker === 'function';
-  const supportsDirectoryPicker = typeof window.showDirectoryPicker === 'function';
+  const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+  const isIOS = /iPad|iPhone|iPod/.test(nav?.userAgent ?? '') || (nav?.platform === 'MacIntel' && (nav?.maxTouchPoints ?? 0) > 1);
+  const isSafari = /^((?!chrome|android).)*safari/i.test(nav?.userAgent ?? '');
+  const isMobileDevice = /android|iphone|ipad|ipod/i.test(nav?.userAgent ?? '') || (nav?.platform === 'MacIntel' && (nav?.maxTouchPoints ?? 0) > 1);
+  const supportsSaveFilePicker = typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function';
+  const supportsDirectoryPicker = typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
   // 直下模式下不建立原生写入目标，会话协调器据此改走内存/blob 路径。
   const preferBrowserDownloadRef = useRef<boolean>(false);
 
@@ -295,22 +296,19 @@ export const Receiver: React.FC<ReceiverProps> = ({ initialCode, onNotification,
     });
   const metadataChunkAssemblerRef = useRef(createMetadataChunkAssembler());
   const acceptingRef = useRef<boolean>(false);
-  const currentFileIndexRef = useRef<number>(0); 
+  const currentFileIndexRef = useRef<number>(0);
   const currentFileNameRef = useRef<string>('');
   const completedFileIndicesRef = useRef<Set<number>>(new Set());
   const isTransferActiveRef = useRef<boolean>(false);
-
   const chunksRef = useRef<ArrayBuffer[]>([]);
   const receivedChunksCountRef = useRef<number>(0);
   const receivedSizeRef = useRef<number>(0);
   const currentFileSizeRef = useRef<number>(0);
   const fileHasherRef = useRef<Crc32Hasher | null>(null);
   const hashedBytesRef = useRef<number>(0);
-  
   const isStreamingRef = useRef<boolean>(false);
   const nativeFileHandleRef = useRef<FileSystemFileHandle | null>(null);
   const preparedNativeWriterFileIndexRef = useRef<number | null>(null);
-
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
   const BUFFER_FLUSH_THRESHOLD = TRANSFER_CONFIG.WRITE_BUFFER_FLUSH_THRESHOLD;
   const isIndexedDbBufferingRef = useRef<boolean>(false);
@@ -2149,6 +2147,7 @@ export const Receiver: React.FC<ReceiverProps> = ({ initialCode, onNotification,
 
       if (persistenceStrategy === 'stream-saver') {
         try {
+          const streamSaver = await loadStreamSaver();
           const streamPathname =
             `${STREAMSAVER_PATH_PREFIX}${Date.now().toString(36)}-` +
             `${Math.random().toString(36).slice(2, 8)}/${encodeURIComponent(fileName)}`;
@@ -2369,7 +2368,7 @@ export const Receiver: React.FC<ReceiverProps> = ({ initialCode, onNotification,
       isIOS,
       isSafari,
       isBrowserDownloadPreferred: () => preferBrowserDownloadRef.current,
-      supportsStreamSaver: !!streamSaver,
+      supportsStreamSaver: typeof window !== 'undefined',
       indexedDbThresholdBytes: IOS_IDB_BUFFER_THRESHOLD_BYTES,
       getMetadataFileCount: () => metadataRef.current?.files?.length ?? 0,
       getFileStartPersistenceCapabilities: (fileIndex) => {

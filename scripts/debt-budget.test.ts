@@ -21,7 +21,7 @@ const trackedSources = (): string[] =>
     .filter((line) => !line.endsWith('.d.ts'));
 
 test('生产代码里的 as any 不得超过当轮上限（只降不升）', () => {
-  const LIMIT = 12;
+  const LIMIT = 0;
   const files = trackedSources();
   const offenders = files
     .map((file) => ({ file, count: (readText(file).match(/\bas any\b/g) ?? []).length }))
@@ -49,7 +49,7 @@ test('千行组件的体量不得超过当轮上限（只降不升）', () => {
 test('覆盖率白名单预算不得被放宽', () => {
   const source = readText('scripts/check-coverage-scope.mjs');
   const components = source.slice(source.indexOf('components: {'));
-  assert.match(components, /allowlistBudget: \{ maxEntries: 1, maxExcludedLineShare: 0\.25 \}/, '组件白名单预算被改动');
+  assert.match(components, /allowlistBudget: \{ maxEntries: 0, maxExcludedLineShare: 0 \}/, '组件白名单预算被改动');
   const services = source.slice(source.indexOf('services: {'), source.indexOf('components: {'));
   assert.match(
     services,
