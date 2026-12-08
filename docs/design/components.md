@@ -10,7 +10,7 @@
 | AppModeNav | `components/AppModeNav.tsx` + `components/vendor/GooeyNav.tsx` | 顶部三模式液体导航（发送 / 接收 / 屏幕共享） |
 | Sender | `components/Sender.tsx` → `components/sender/SenderUI.tsx` | 选择文件、配置、口令、设备与传输 |
 | Receiver | `components/Receiver.tsx` → `components/receiver/ReceiverUI.tsx` | 输入口令、等待、接收与保存 |
-| ScreenShare | `components/ScreenShare.tsx` → `components/screen-share/ScreenShareUI.tsx` | 共享舞台、链接、观众、错误 |
+| ScreenShare | `components/ScreenShare.tsx` → `components/screen-share/ScreenShareUI.tsx`（拆分 `ShareStagePrimitives.tsx` / `ViewerStageView.tsx` / `SharerStageView.tsx`） | 共享舞台、实时链接、观众与房主视图、错误终态 |
 | InteractionDrawer | `components/screen-share/InteractionDrawer.tsx` | 移动端底部互动抽屉（承载 ChatPanel） |
 | ChatPanel | `components/screen-share/ChatPanel.tsx` | 聊天 / 语音两个标签页 |
 | WakeSlider | `components/screen-share/WakeSlider.tsx` + `WakeSlider.css` | 语音成员音量滑块 |
