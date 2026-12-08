@@ -64,6 +64,7 @@ docs/*
 !docs/transfer-perf.md
 !docs/design/
 !docs/design/*.md
+!docs/invariants.md
 skills/
 
 # Defensive rule for accidental OS/cache dumps into repo root
