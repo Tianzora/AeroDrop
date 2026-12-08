@@ -34,6 +34,7 @@ export function AppModeNav({ activeMode, onChange }: AppModeNavProps) {
             if (mode) onChange(mode);
           }}
           theme="light"
+          ariaLabel="主导航"
           color="#2563eb"
           activeTextColor="#fff"
           frame={false}

@@ -6,6 +6,20 @@ import {
   ReceiveCreditGate,
   shouldReleasePeerState,
 } from './receiveCredit.ts';
+import { TRANSFER_CONFIG } from '../../constants/transfer.ts';
+
+test('credit gate accepts the advertised 4 MiB window and still bounds it', () => {
+  const window = TRANSFER_CONFIG.RECEIVE_WINDOW_BYTES;
+  assert.equal(window, TRANSFER_CONFIG.MAX_PENDING_WRITE_BYTES);
+
+  const gate = new ReceiveCreditGate(16 * 1024 * 1024, 0, window);
+  assert.equal(gate.snapshot().receiveWindowBytes, window);
+
+  assert.throws(
+    () => new ReceiveCreditGate(16 * 1024 * 1024, 0, window + 1),
+    /receiveWindowBytes must be an integer between 1 and/,
+  );
+});
 
 test('credit gate bounds sent bytes by durable progress', async () => {
   const gate = new ReceiveCreditGate(8 * 1024, 0, 1024);

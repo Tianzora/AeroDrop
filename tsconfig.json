@@ -39,6 +39,7 @@
     "components/**/*.tsx",
     "constants/**/*.ts",
     "services/**/*.ts",
+    "property/**/*.ts",
     "scripts/**/*.ts",
     "types/**/*.ts"
   ],

@@ -16,6 +16,7 @@ npm run test:components               # components/ 下 Node 测试
 npm run test:all                      # test:services + test:components + test:scripts
 npm run test:e2e                      # Playwright（自动起 vite preview :3401）
 npm run test:e2e:rtc                  # RTC 专项
+npm run bench:throughput -- --quick   # 传输吞吐基准（Node 模拟链路 + 微基准，详细见 docs/transfer-perf.md）
 npm run build
 npm run deploy                        # 手动发布（能生效，但绕过 Git 集成的构建记录，正常不用）
 ```

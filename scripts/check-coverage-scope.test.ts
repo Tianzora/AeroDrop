@@ -44,7 +44,7 @@ test('--self-test 校验解析、判定、白名单预算与理由规则', () =>
   for (const name of ['白名单在预算内可以通过', '被排除行数占比超上限，必须失败', '总行数算成 0 时占比预算必须失败']) {
     assert.ok(result.stdout.includes(name), `self-test 输出里没有「${name}」`);
   }
-  for (const name of ['services 行门槛 85', 'components 白名单条目上限 3', 'components 白名单行占比上限 80%']) {
+  for (const name of ['services 行门槛 85', 'components 白名单条目上限 1', 'components 白名单行占比上限 25%']) {
     assert.ok(result.stdout.includes(name), `self-test 输出里没有「${name}」：阈值政策 fixture 被改动了`);
   }
 });
@@ -53,7 +53,10 @@ test('--self-test 校验解析、判定、白名单预算与理由规则', () =>
 // 门禁。这条测试直接读 workflow，确保两个 scope 都真的被调用，且浏览器用例排在
 // verify 之后（单测/类型检查挂了不必再烧一个 runner）。
 test('CI 里两个 scope 的守卫都被执行，浏览器用例排在 verify 之后', () => {
-  const workflow = readFileSync(path.resolve('.github/workflows/ci.yml'), 'utf8');
+  const workflow = readFileSync(path.resolve('.github/workflows/ci.yml'), 'utf8').replace(
+    /\r\n/g,
+    '\n'
+  );
 
   assert.match(workflow, /check-coverage-scope\.mjs --scope=services/);
   assert.match(workflow, /check-coverage-scope\.mjs --scope=components/);

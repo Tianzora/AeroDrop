@@ -61,8 +61,10 @@ unslop-audit/
 docs/*
 !docs/design-scale-out.md
 !docs/ROADMAP-next.md
+!docs/transfer-perf.md
 !docs/design/
 !docs/design/*.md
+!docs/invariants.md
 skills/
 
 # Defensive rule for accidental OS/cache dumps into repo root

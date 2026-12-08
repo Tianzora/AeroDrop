@@ -38,7 +38,7 @@ const findElement = (
   return null;
 };
 
-test('渲染三个模式按钮，并且只有当前项 aria-pressed', () => {
+test('渲染三个模式按钮，并且只有当前项 aria-current="page"', () => {
   const html = renderNav('receive');
   const tags = buttonTags(html);
 
@@ -50,9 +50,11 @@ test('渲染三个模式按钮，并且只有当前项 aria-pressed', () => {
     );
   }
 
-  const pressed = tags.filter((tag) => tag.includes('aria-pressed="true"'));
-  assert.equal(pressed.length, 1);
-  assert.ok(pressed[0]?.includes('data-demo-mode="receive"'));
+  const current = tags.filter((tag) => tag.includes('aria-current="page"'));
+  assert.equal(current.length, 1);
+  assert.ok(current[0]?.includes('data-demo-mode="receive"'));
+  assert.ok(tags.every((tag) => !tag.includes('aria-pressed')));
+  assert.match(html, /<nav[^>]*aria-label="主导航"/);
   assert.match(html, /发送/);
   assert.match(html, /接收/);
   assert.match(html, /共享/);

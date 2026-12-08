@@ -763,7 +763,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">实时链接</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">实时链接</span>
             {!isViewerSession && <span className="text-[10px] font-medium text-brand-600">邀请观众</span>}
           </div>
           <a
@@ -1052,7 +1052,7 @@ export const ScreenShareUI: React.FC<ScreenShareUIProps> = ({
               </button>
             </div>
             {typeof viewerRetrySeconds === 'number' && (
-              <span className="mt-3 text-xs tabular-nums text-slate-400" aria-hidden="true">
+              <span className="mt-3 text-xs tabular-nums text-slate-500" aria-hidden="true">
                 {viewerRetrySeconds} 秒后可重试
               </span>
             )}

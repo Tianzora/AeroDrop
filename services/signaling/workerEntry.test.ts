@@ -435,6 +435,34 @@ test('/api/share-code：跨站 Origin 403；凭证不匹配 revoke 也是 403（
   assert.equal((await revoked.json() as { revoked: boolean }).revoked, true);
 });
 
+test('/api/share-code：same-site 写请求被拒，读请求的同源门保持现状', async () => {
+  const entry = await createEntry();
+
+  // 写入口（创建）：只有 Sec-Fetch-Site: same-site、无 Origin/Referer → 403。
+  const sameSiteWrite = await entry.call(
+    request('/api/share-code', {
+      method: 'POST',
+      origin: null,
+      headers: {
+        [CF_IP_HEADER]: '203.0.113.32',
+        'Content-Type': 'application/json',
+        'Sec-Fetch-Site': 'same-site',
+      },
+      body: JSON.stringify({ peerId: 'ENTRYSHARE02', secretHash: 'a'.repeat(64) }),
+    })
+  );
+  assert.equal(sameSiteWrite.status, 403);
+
+  // 读路径（lookup）仍接受 same-site 兜底：穿过同源门后是 404（未知码），不是 403。
+  const sameSiteRead = await entry.call(
+    request('/api/share-code?code=123456', {
+      origin: null,
+      headers: { [CF_IP_HEADER]: '203.0.113.33', 'Sec-Fetch-Site': 'same-site' },
+    })
+  );
+  assert.equal(sameSiteRead.status, 404);
+});
+
 test('/api/share-code：未知码 404、格式非法 400（按现状断言，不改语义）', async () => {
   const entry = await createEntry();
   const ip = { [CF_IP_HEADER]: '203.0.113.40' };
@@ -564,6 +592,15 @@ test('/api/network-check：返回风险评估形状，且不缓存', async () =>
   assert.equal(typeof payload.country, 'string');
 });
 
+test('/api/network-check：跨站 Origin 被拒，只读接口也不暴露风险判定', async () => {
+  const entry = await createEntry();
+  const response = await entry.call(
+    request('/api/network-check', { origin: 'https://evil.example' })
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: 'Forbidden' });
+});
+
 test('/api/share-code：撤销带 grace 后可 resume 取消注销，错摘要仍 403', async () => {
   const entry = await createEntry();
   const headers = { [CF_IP_HEADER]: '203.0.113.70', 'Content-Type': 'application/json' };
@@ -642,4 +679,125 @@ test('/api/share-code：超过 4 KiB 的 body 413、非法 JSON 400（都在入�
   assert.deepEqual(await invalid.json(), { error: 'Invalid JSON body' });
 
   assert.equal(entry.hubFetchCount(), 0, 'body 不合法的请求不应该打到 Durable Object');
+});
+
+test('/api/share-code：存储 RPC 返回非 JSON 时受控 503，不裸抛 500', async () => {
+  const entry = await createEntry();
+  entry.env.SIGNALING_HUB = {
+    idFromName: () => 'fake-hub',
+    get: () => ({ fetch: async () => new Response('oops') }),
+  };
+
+  const response = await entry.call(
+    request('/api/share-code', {
+      method: 'POST',
+      headers: { [CF_IP_HEADER]: '203.0.113.90', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ peerId: 'ENTRYSHARE09', secretHash: 'a'.repeat(64) }),
+    })
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: SHARE_CODE_ERROR_MESSAGES.allocationFailed });
+});
+
+test('/api/share-code：存储 RPC 挂起时按超时返回受控 503', async () => {
+  const entry = await createEntry();
+  entry.env.SIGNALING_HUB = {
+    idFromName: () => 'fake-hub',
+    get: () => ({
+      fetch: (req: Request) =>
+        new Promise((_resolve, reject) => {
+          req.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        }),
+    }),
+  };
+
+  const startedAt = Date.now();
+  const response = await entry.call(
+    request('/api/share-code?code=123456', { headers: { [CF_IP_HEADER]: '203.0.113.91' } })
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: SHARE_CODE_ERROR_MESSAGES.lookupFailed });
+  assert.ok(Date.now() - startedAt >= 700, '存储 RPC 必须有超时，而不是无限挂起');
+});
+
+test('/api/share-code：lookup 429 优先透传 store 的 Retry-After', async () => {
+  const entry = await createEntry();
+  let retryAfter: string | null = '17';
+  entry.env.SIGNALING_HUB = {
+    idFromName: () => 'fake-hub',
+    get: () => ({
+      fetch: async () =>
+        new Response(null, {
+          status: 429,
+          headers: retryAfter === null ? {} : { 'Retry-After': retryAfter },
+        }),
+    }),
+  };
+
+  const lookup = async (ip: string): Promise<FakeResponse> =>
+    entry.call(request('/api/share-code?code=123456', { headers: { [CF_IP_HEADER]: ip } }));
+
+  const passthrough = await lookup('203.0.113.92');
+  assert.equal(passthrough.status, 429);
+  assert.equal(passthrough.headers.get('Retry-After'), '17');
+
+  retryAfter = null;
+  const fallback = await lookup('203.0.113.93');
+  assert.equal(fallback.headers.get('Retry-After'), '5');
+
+  retryAfter = 'abc';
+  const invalid = await lookup('203.0.113.94');
+  assert.equal(invalid.headers.get('Retry-After'), '5');
+
+  retryAfter = '0';
+  const zero = await lookup('203.0.113.95');
+  assert.equal(zero.headers.get('Retry-After'), '5');
+});
+
+test('/api/ping：跨站 Origin 被拒，同源 ping 仍回 pong', async () => {
+  const entry = await createEntry();
+
+  const crossSite = await entry.call(
+    request('/api/ping', { method: 'POST', body: 'ping', origin: 'https://evil.example' })
+  );
+  assert.equal(crossSite.status, 403);
+  assert.deepEqual(await crossSite.json(), { error: 'Forbidden' });
+
+  const sameOrigin = await entry.call(request('/api/ping', { method: 'POST', body: 'ping' }));
+  assert.equal(sameOrigin.status, 200);
+  assert.equal(await sameOrigin.text(), 'pong');
+});
+
+test('/api/ping：GET 405，非法/超大 body 分别 400/413', async () => {
+  const entry = await createEntry();
+
+  const get = await entry.call(request('/api/ping'));
+  assert.equal(get.status, 405);
+  assert.equal(get.headers.get('Allow'), 'POST');
+
+  const wrong = await entry.call(request('/api/ping', { method: 'POST', body: 'pong' }));
+  assert.equal(wrong.status, 400);
+
+  const oversized = await entry.call(request('/api/ping', { method: 'POST', body: 'x'.repeat(5000) }));
+  assert.equal(oversized.status, 413);
+});
+
+test('/api/ping：单 IP 超过 120 次/60s 后 429 并带 Retry-After', async () => {
+  const entry = await createEntry();
+  const ping = (): Promise<FakeResponse> =>
+    entry.call(
+      request('/api/ping', {
+        method: 'POST',
+        body: 'ping',
+        headers: { [CF_IP_HEADER]: '203.0.113.210' },
+      })
+    );
+
+  for (let i = 0; i < 120; i += 1) {
+    const allowed = await ping();
+    assert.equal(allowed.status, 200, `第 ${i + 1} 次 ping 应放行`);
+  }
+  const limited = await ping();
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get('Retry-After')) >= 1);
 });

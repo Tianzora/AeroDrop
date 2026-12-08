@@ -9,7 +9,8 @@ export const TRANSFER_CONFIG = {
 
   WRITE_BUFFER_FLUSH_THRESHOLD: 1 * 1024 * 1024,
 
-  RECEIVE_WINDOW_BYTES: 2 * 1024 * 1024,
+  // 信用窗口上限＝MAX_PENDING_WRITE_BYTES；窗口决定单程 RTT 内可连续发送的字节数。
+  RECEIVE_WINDOW_BYTES: 4 * 1024 * 1024,
   WRITE_BATCH_BYTES: 1 * 1024 * 1024,
   MAX_PENDING_WRITE_BYTES: 4 * 1024 * 1024,
   PROGRESS_STALL_TIMEOUT_MS: 12_000,
@@ -162,6 +163,14 @@ export const RECEIVE_STORAGE = {
 // 所以原始分片取 96 KiB，保证单条消息远低于 256 KiB 的 SCTP 上限。
 export const METADATA_CHUNKING = {
   MAX_MESSAGE_BYTES: 96 * 1024,
+} as const;
+
+// 接收端重组上限。发送端单条分片 ≤ 96 KiB（METADATA_CHUNKING.MAX_MESSAGE_BYTES），
+// 64 片的理论上限约 6 MiB；这里取 64 片 / 4 MiB 作为兜底：正常元数据（文件清单）
+// 远小于此，超限一定是畸形或恶意输入，不能再让 Map 与字符串无界增长。
+export const METADATA_CHUNK_LIMITS = {
+  MAX_TOTAL_CHUNKS: 64,
+  MAX_TOTAL_BYTES: 4 * 1024 * 1024,
 } as const;
 
 export const EXPIRY_DURATIONS = {

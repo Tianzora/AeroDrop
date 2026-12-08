@@ -121,6 +121,8 @@ interface GooeyNavProps {
   wobble?: number;
   hoverEffect?: boolean;
   className?: string;
+  /** 导航地标的可访问名称；默认「主导航」。 */
+  ariaLabel?: string;
   style?: CSSProperties;
 }
 
@@ -354,6 +356,7 @@ const GooeyNav = ({
   wobble = 0.5,
   hoverEffect = true,
   className = '',
+  ariaLabel = '主导航',
   style
 }: GooeyNavProps) => {
   const [innerIndex, setInnerIndex] = useState(initialActiveIndex);
@@ -403,7 +406,8 @@ const GooeyNav = ({
     const fallback = fallbackRef.current;
     if (!stage || !canvas || !list || !fallback) return;
 
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reduced = motionQuery.matches;
     const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
     const pipeline = gl ? build(gl) : null;
     motionRef.current.animated = Boolean(pipeline) && !reduced;
@@ -756,6 +760,25 @@ const GooeyNav = ({
       render();
     };
 
+    // 系统偏好可能在页面生命周期内切换（macOS 辅助功能、Windows 动画开关），
+    // 只在挂载时读一次会让运行中的动画停在半程。这里改为订阅 change 事件：
+    // 切到减少动态时立刻停掉 rAF 并落到目标位置；切回来时再唤醒动画。
+    const onMotionPreferenceChange = (): void => {
+      const next = motionQuery.matches;
+      if (next === reduced) return;
+      reduced = next;
+      motionRef.current.animated = Boolean(pipeline) && !reduced;
+      cancelAnimationFrame(raf);
+      raf = 0;
+      if (reduced) {
+        hover.alpha = hover.index >= 0 ? 1 : 0;
+        settle(target < 0 ? indexRef.current : target);
+      } else {
+        wake();
+      }
+    };
+    motionQuery.addEventListener('change', onMotionPreferenceChange);
+
     const go = (index: number, animate: boolean): void => {
       if (index === target) return;
       if (!rects[index] || !animate || reduced || target < 0) {
@@ -856,6 +879,7 @@ const GooeyNav = ({
 
     return () => {
       disposed = true;
+      motionQuery.removeEventListener('change', onMotionPreferenceChange);
       cancelAnimationFrame(raf);
       cancelAnimationFrame(syncRaf);
       cancelAnimationFrame(readyRaf);
@@ -923,7 +947,8 @@ const GooeyNav = ({
       const shared = {
         className: LINK,
         style: { color: ink },
-        'aria-pressed': (index === current ? 'true' : 'false') as 'true' | 'false',
+        // 导航按钮不是开关，aria-pressed 语义不成立；用 aria-current 表达当前页。
+        'aria-current': index === current ? ('page' as const) : undefined,
         'data-demo-mode': item.dataDemoMode,
         onClick: (event: ReactMouseEvent<HTMLElement>) => {
           if (!item.href || item.href === '#') event.preventDefault();
@@ -953,6 +978,7 @@ const GooeyNav = ({
   return (
     <nav
       className={`${ROOT}${frame ? ` ${FRAMED}` : ''} ${className}`.trim()}
+      aria-label={ariaLabel}
       style={
         {
           ...(SIZES[size] ?? SIZES.md),

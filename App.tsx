@@ -1,12 +1,9 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { flushSync } from 'react-dom';
-import { Sender } from './components/Sender';
-import { Receiver } from './components/Receiver';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppModeNav } from './components/AppModeNav';
 import { Package, ShieldAlert, X, ChevronDown } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
-import { ScreenShare } from './components/ScreenShare';
 import { ProfileMenu } from './components/profile/ProfileMenu';
 import { AppNotification } from './types';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
@@ -23,6 +20,12 @@ import { writeScreenShareViewSession } from './services/screenShareViewerSession
 import { MODE_ORDER, resolveSwipeTarget, SwipeTracker } from './services/swipeNavigation';
 import { useReducedMotion } from 'motion/react';
 import { logDebug } from './services/diagnostics';
+
+// 首屏只加载当前模式：三个视图各自成 chunk，切换模式时按需拉取，避免不同模式的
+// 传输/共享依赖在首屏一次解析。具名导出需要改写成 lazy 需要的 default 形状。
+const Sender = lazy(() => import('./components/Sender').then((module) => ({ default: module.Sender })));
+const Receiver = lazy(() => import('./components/Receiver').then((module) => ({ default: module.Receiver })));
+const ScreenShare = lazy(() => import('./components/ScreenShare').then((module) => ({ default: module.ScreenShare })));
 
 type IdleCapableWindow = Window & {
   cancelIdleCallback?: (handle: number) => void;
@@ -568,7 +571,11 @@ const App: React.FC<{ demo?: AppDemoOptions }> = ({ demo }) => {
           而不是让状态栏区域露出页面底色。 */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20 pt-[env(safe-area-inset-top)] transition-colors motion-base">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3 cursor-pointer" onClick={() => changeMode('send')}>
+          <button
+            type="button"
+            className="flex items-center gap-3 cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
+            onClick={() => changeMode('send')}
+          >
             <div className="bg-brand-600 p-1.5 md:p-2 rounded-xl text-white shadow-sm">
               <Package size={20} className="md:w-6 md:h-6" />
             </div>
@@ -578,7 +585,7 @@ const App: React.FC<{ demo?: AppDemoOptions }> = ({ demo }) => {
                 @Tian
               </span>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-2">
             {showRiskBanner && (
@@ -672,35 +679,38 @@ const App: React.FC<{ demo?: AppDemoOptions }> = ({ demo }) => {
           <div className="flex-1" style={{ perspective: 1400 }}>
             <ErrorBoundary>
               <div ref={panelRef} className="h-full" style={{ transformOrigin: '50% 50%' }}>
-                {mode === 'send' && (
-                  <Sender
-                    onNotification={addNotification}
-                    deviceName={deviceName}
-                    onBusyChange={setSendBusy}
-                  />
-                )}
-                {mode === 'receive' && (
-                  <Receiver
-                    initialCode={initialCode}
-                    onNotification={addNotification}
-                    deviceName={deviceName}
-                    onBusyChange={setReceiveBusy}
-                  />
-                )}
-                {mode === 'screen' && (
-                  <ScreenShare
-                    initialViewId={initialViewId}
-                    onNotification={addNotification}
-                    onBusyChange={setScreenBusy}
-                    interactionPanelMode={demo?.interactionPanelMode}
-                  />
-                )}
+                {/* 模式视图按需加载；fallback 与视图容器同高且无文案，避免切模式时布局跳动。 */}
+                <Suspense fallback={<div className="h-full" aria-hidden="true" />}>
+                  {mode === 'send' && (
+                    <Sender
+                      onNotification={addNotification}
+                      deviceName={deviceName}
+                      onBusyChange={setSendBusy}
+                    />
+                  )}
+                  {mode === 'receive' && (
+                    <Receiver
+                      initialCode={initialCode}
+                      onNotification={addNotification}
+                      deviceName={deviceName}
+                      onBusyChange={setReceiveBusy}
+                    />
+                  )}
+                  {mode === 'screen' && (
+                    <ScreenShare
+                      initialViewId={initialViewId}
+                      onNotification={addNotification}
+                      onBusyChange={setScreenBusy}
+                      interactionPanelMode={demo?.interactionPanelMode}
+                    />
+                  )}
+                </Suspense>
               </div>
             </ErrorBoundary>
           </div>
         </div>
         
-        <div className="mt-8 text-center max-w-md mx-auto space-y-2 pb-4 md:pb-0">
+        <div className="mt-8 text-center max-w-md mx-auto space-y-2 pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-0">
           <p className="text-xs text-slate-500">
             Powered by WebRTC.
           </p>

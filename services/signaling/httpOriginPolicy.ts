@@ -40,3 +40,33 @@ export const isAllowedSameOriginRequest = (request: Request): boolean => {
       (secFetchSite === 'same-origin' || secFetchSite === 'same-site'))
   );
 };
+
+/**
+ * 写入口（创建 / 撤销 / 续期分享口令）的严格同源判定。
+ *
+ * 与 isAllowedSameOriginRequest 的区别：不接受 Sec-Fetch-Site 兜底。
+ * same-site 只说明请求来自同一个可注册域（兄弟子域即可），不能证明同源；
+ * 写入口一旦被兄弟子域发起 CSRF，后果不可忽略。因此这里只认：
+ * 1. Origin 与请求 URL 的 origin 完全相等；
+ * 2. 没有 Origin 时，Referer 的 origin 完全相等（兼容不发送 Origin 的老客户端）。
+ *
+ * 读路径继续用 isAllowedSameOriginRequest，避免误伤本地 / 预览环境。
+ */
+export const isAllowedSameOriginWriteRequest = (request: Request): boolean => {
+  const requestOrigin = request.headers.get('Origin');
+  const allowedOrigin = new URL(request.url).origin;
+
+  if (requestOrigin) {
+    return requestOrigin === allowedOrigin;
+  }
+
+  const requestReferer = request.headers.get('Referer');
+  if (!requestReferer) {
+    return false;
+  }
+  try {
+    return new URL(requestReferer).origin === allowedOrigin;
+  } catch {
+    return false;
+  }
+};
