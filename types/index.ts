@@ -364,7 +364,7 @@ declare global {
 
 declare module 'react' {
   interface InputHTMLAttributes<T> {
-    webkitdirectory?: string;
+    webkitdirectory?: boolean | string;
     directory?: string;
   }
 }
