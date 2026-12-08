@@ -19,7 +19,7 @@ export interface AeroDropE2EHooks {
     code?: string;
   }) => AeroDropShareCodeOverride | null;
   resolveShareCodeOverride?: (code: string) => { peerId: string; expiresAt: number } | null;
-  // 演示模式：口令作废/恢复也必须可注入，否则会退回 shareCodeClient 的真实 fetch。
+  // 演示模式：口令作废/恢复也必须可注入，否则会退回 shareCodeSession 的真实 fetch。
   revokeShareCodeOverride?: (input: {
     code: string;
     peerId: string;

@@ -23,3 +23,13 @@ export const crc32Update = (state: number, data: Uint8Array): number => {
 export const crc32FinalHex = (state: number): string => {
   return ((state ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
 };
+
+/** 将字节缓冲区格式化为小写十六进制字符串。 */
+export const toHex = (buffer: ArrayBuffer | Uint8Array): string => {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+};

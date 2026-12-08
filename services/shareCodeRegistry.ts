@@ -1,4 +1,5 @@
 import { SHARE_CODE_UNKNOWN_LOOKUP_RETRY_AFTER_SECONDS } from '../constants/signaling';
+import { toHex } from './hashUtils';
 /** 全局未知码预算耗尽后建议的退避秒数（DO 返回 429 的 Retry-After）。 */
 export { SHARE_CODE_UNKNOWN_LOOKUP_RETRY_AFTER_SECONDS } from '../constants/signaling';
 
@@ -64,15 +65,6 @@ export type ShareCodeAllocationResult =
   | { status: 'rebind-rejected' };
 
 const encoder = new TextEncoder();
-
-const toHex = (buffer: ArrayBuffer): string => {
-  const bytes = new Uint8Array(buffer);
-  let hex = '';
-  for (const byte of bytes) {
-    hex += byte.toString(16).padStart(2, '0');
-  }
-  return hex;
-};
 
 /** 常量时间比较：给凭证类摘要用，避免按字节提前返回泄漏前缀。 */
 export const constantTimeEqual = (left: string, right: string): boolean => {

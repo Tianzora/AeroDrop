@@ -28,15 +28,11 @@ export {
  * 这里只做纯判定与生成，不碰 WebSocket / 存储，让 Worker 与客户端共用同一套规则。
  */
 
+import { toHex } from '../hashUtils';
 import { constantTimeEqual } from '../shareCodeRegistry';
 
 /** 32 字节随机 secret 的 SHA-256，小写 hex。 */
 const SESSION_SECRET_HASH_PATTERN = /^[0-9a-f]{64}$/i;
-
-const toHex = (buffer: ArrayBuffer): string =>
-  Array.from(new Uint8Array(buffer))
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
 
 
 /** 只接受 64 位 hex；大小写都算合法，比较前统一转小写。 */
@@ -166,12 +162,8 @@ export const buildNextSessionProofHistory = (input: {
 };
 
 /** 服务端：签发下一代会话凭证（明文只出现在这一条 WebSocket 帧里，落库的是摘要）。 */
-export const createSessionProof = (): string => {
-  const proof = crypto.getRandomValues(new Uint8Array(SESSION_SECRET_BYTES));
-  return Array.from(proof)
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-};
+export const createSessionProof = (): string =>
+  toHex(crypto.getRandomValues(new Uint8Array(SESSION_SECRET_BYTES)));
 
 /** 服务端：proof 的摘要。proof 本身高熵，用 SHA-256 只是避免明文落库。 */
 export const hashSessionProof = async (proof: string): Promise<string> =>
