@@ -28,7 +28,6 @@ export const SHARE_CODE_MAX_BODY_BYTES = 4096;
 export const SHARE_CODE_SECRET_HASH_PATTERN = /^[0-9a-f]{64}$/;
 export const SHARE_CODE_MIN_TOKEN_LENGTH = 16;
 export const SHARE_CODE_MAX_TOKEN_LENGTH = 256;
-export const SHARE_CODE_HASH_ALGORITHM = 'HMAC-SHA-256';
 export const SHARE_CODE_TAKEN_BODY = { error: 'code already in use' } as const;
 
 export const SHARE_CODE_REBIND_REJECTED_BODY = { error: 'peer id already registered' } as const;

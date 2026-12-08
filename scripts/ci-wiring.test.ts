@@ -347,8 +347,6 @@ const GATE_TEST_FILES = [
   'scripts/check-coverage-scope.test.ts',
   'scripts/ci-wiring.test.ts',
   'scripts/e2e-suite-inventory.test.ts',
-  'scripts/docs-metrics.test.ts',
-  'scripts/docs-current-pointer.test.ts',
   'scripts/debt-budget.test.ts',
   'scripts/run-node-tests.test.ts',
   'scripts/component-import-smoke.test.ts',

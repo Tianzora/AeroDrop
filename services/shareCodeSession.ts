@@ -144,9 +144,6 @@ export const requestShareCode = async (input: {
 };
 
 /**
- * 接收方：用 6 位口令兑换发送方的 peerId。
- */
-/**
  * 发送方结束分享时注销口令。凭证不对/码已过期都当作「已失效」，不需要报错。
  */
 export const revokeShareSession = async (input: {
@@ -264,10 +261,4 @@ export const lookupSharePeerIdResult = async (code: string): Promise<ShareCodeLo
   } finally {
     clearTimeout(timeout);
   }
-};
-
-/** 兼容旧调用方：查询失败（含超时/限流）一律返回 null。 */
-export const lookupSharePeerId = async (code: string): Promise<string | null> => {
-  const result = await lookupSharePeerIdResult(code);
-  return result.status === 'ok' ? result.peerId : null;
 };

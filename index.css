@@ -155,10 +155,6 @@
     transition-duration: var(--dur-base);
     transition-timing-function: var(--ease-ui);
   }
-  .motion-slow {
-    transition-duration: var(--dur-slow);
-    transition-timing-function: var(--ease-ui);
-  }
   /* 屏内位移过渡见 --ease-move；模式指示器已改由 GooeyNav 的 canvas 动画承担 */
   /* 过渡属性白名单：颜色/描边/阴影 + 只动 transform/opacity，替代 transition-all */
   .transition-ui {
