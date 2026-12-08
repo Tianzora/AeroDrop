@@ -27,10 +27,11 @@ const packageJson = JSON.parse(read('package.json')) as {
 // 四个脚本按当前值精确固定：允许「只跑一个文件」「多接一条兜底命令」的空间，就等于允许
 // 门禁被单点关掉。改了 suite 入口时同步改这里，让变更在评审里显形。
 const EXPECTED_SCRIPTS: Record<string, string> = {
-  'test:all': 'npm run test:services && npm run test:components && npm run test:scripts',
+  'test:all': 'npm run test:services && npm run test:components && npm run test:scripts && npm run test:property',
   'test:services': 'node ./scripts/run-node-tests.mjs services',
   'test:components': 'node ./scripts/run-node-tests.mjs components',
   'test:scripts': 'node ./scripts/run-node-tests.mjs scripts',
+  'test:property': 'node ./scripts/run-node-tests.mjs property',
 };
 
 // 兜底/短路开关：`|| true` 让失败变绿，`;` 让后半段无论如何都跑，单个 `&` 把命令扔到
@@ -329,7 +330,7 @@ test('test:all 与三个 suite 脚本必须精确指向完整套件，且不允�
       `package.json 的 ${name} 不允许兜底/短路（||、;、单个 &、2>/dev/null）：失败必须让门禁红`
     );
   }
-  for (const name of ['test:services', 'test:components', 'test:scripts']) {
+  for (const name of ['test:services', 'test:components', 'test:scripts', 'test:property']) {
     assert.doesNotMatch(
       packageJson.scripts[name] ?? '',
       SUITE_SHELL_TOKEN,

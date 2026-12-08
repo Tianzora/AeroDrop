@@ -498,7 +498,8 @@ test('stalled persisted progress reconnects without forcing relay, then falls ba
         fileIndex: 0,
         byteOffset: committedBytes,
         silent: false,
-        receiveWindowBytes: 2 * 1024 * 1024,
+        // 必须与 constants/transfer.ts 的 TRANSFER_CONFIG.RECEIVE_WINDOW_BYTES 一致（4 MiB）。
+        receiveWindowBytes: 4 * 1024 * 1024,
       },
     },
   ]);
