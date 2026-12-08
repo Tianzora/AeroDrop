@@ -42,7 +42,7 @@
     "lucide-react": "^0.555.0",
     "motion": "^14.10.1",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0",
+    "react-dom": "^19.3.1",
     "sonner": "^2.0.8",
     "streamsaver": "^2.0.6"
   },
@@ -52,7 +52,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.14.0",
     "@types/react": "^19.2.10",
-    "@types/react-dom": "^19.2.3",
+    "@types/react-dom": "^19.3.0",
     "@types/streamsaver": "^2.0.5",
     "@vitejs/plugin-react": "^6.2.1",
     "start-server-and-test": "^3.0.13",
