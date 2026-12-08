@@ -12,7 +12,7 @@
 
 ### 1.1 部署与信令拓扑
 
-- 单个 Worker `aerodrop`，入口 `src/worker.ts`，静态资源 `./dist` 且 `run_worker_first: true`（`wrangler.jsonc`）。
+- 单个 Worker `aerodrop`，入口 `src/worker.ts`（HTTP 路由与 `export { SignalingHub }`）、`src/turn.ts`（ICE/TURN 签发与缓存）、`src/signalingHub.ts`（`SignalingHub` Durable Object），静态资源 `./dist` 且 `run_worker_first: true`（`wrangler.jsonc`）。
 - **信令默认是全局单例 Durable Object**（`SIGNALING_SHARD_COUNT` 未设置时为 1，片名由 `services/signaling/shardRouting.ts` 决定，shard 0 为 `global-signaling-hub`）。Worker 入口对 DO 的三类调用各自用途不同：
   - `/api/ice-config` 的全局限流计数（`ICE_LIMIT_DO_URL`），唯一的跨 colo 共享计数器；
   - `/ws-signaling` 的 WebSocket 升级转发；

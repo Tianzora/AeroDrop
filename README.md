@@ -162,7 +162,7 @@ property/        基于随机种子的属性测试套件
 public/          静态资源、PWA manifest、StreamSaver 的 sw.js / mitm.html
 scripts/         Node 测试入口、覆盖率守卫与吞吐基准脚本
 services/        协议、连接与降级策略、收发与持久化、信令/TURN/诊断
-src/worker.ts    Worker 入口（API + 信令 + Durable Object + 静态资源）
+src/             Worker 后端（worker.ts HTTP 路由 + turn.ts TURN 签发 + signalingHub.ts Durable Object）
 types/           协议与共享类型（P2P_PROTOCOL_VERSION 在此）
 ```
 
