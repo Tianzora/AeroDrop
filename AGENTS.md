@@ -44,7 +44,7 @@ npm run build                         # 生产构建（./dist）
 - 仓库：`https://github.com/Tianzora/AeroDrop.git`
 - 分支：`main`
 - 运行时：Node 22.12.0（`.nvmrc`）、包管理器 npm@10.8.2
-- 脚本入口：`bench:throughput` `build` `build:demo` `deploy` `deploy:worker` `dev` `dev:demo` `dev:worker` `preview` `preview:demo` `preview:e2e` `test:all` `test:components` `test:e2e` `test:e2e:product-transfer` `test:e2e:product-transfer:raw` `test:e2e:raw` `test:e2e:rtc` `test:e2e:rtc:raw` `test:property` `test:receive` `test:scripts` `test:send` `test:services` `typecheck`
+- 脚本入口：`bench:throughput` `build` `build:demo` `deploy` `dev` `dev:demo` `dev:worker` `preview` `preview:demo` `preview:e2e` `test:all` `test:components` `test:e2e` `test:e2e:product-transfer` `test:e2e:product-transfer:raw` `test:e2e:raw` `test:e2e:rtc` `test:e2e:rtc:raw` `test:property` `test:receive` `test:scripts` `test:send` `test:services` `typecheck`
 - 锁文件：`package-lock.json`
 - 顶层目录：`.github/` `components/` `constants/` `docs/` `e2e/` `property/` `public/` `scripts/` `services/` `src/` `types/`
 <!-- agents:auto:end -->

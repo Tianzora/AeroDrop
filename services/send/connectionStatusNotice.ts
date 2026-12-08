@@ -34,19 +34,6 @@ export const isConnectionStatusNoticeActive = (
   now: number,
 ): boolean => notice != null && now < notice.expiresAt;
 
-/** 常规统计（连接数轮询）现在能不能写状态行。 */
-export const shouldApplyRoutineConnectionStatus = (
-  notice: ConnectionStatusNotice | null | undefined,
-  now: number,
-): boolean => !isConnectionStatusNoticeActive(notice, now);
-
-/** 状态行最终文案：窗口内提示优先，否则用常规统计值。 */
-export const resolveConnectionStatus = (
-  notice: ConnectionStatusNotice | null | undefined,
-  routineStatus: string,
-  now: number,
-): string => (isConnectionStatusNoticeActive(notice, now) ? notice!.text : routineStatus);
-
 export type ConnectionStatusController = {
   /** 会话层入口。空字符串表示恢复（open/resume/start/stop），同时清掉窗口。 */
   announce(text: string, now: number): ConnectionStatusUpdate;

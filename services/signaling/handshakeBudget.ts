@@ -17,7 +17,7 @@ import {
 
 export const MAX_SIGNALING_HANDSHAKE_LOOKUPS_PER_WINDOW = 20;
 export const SIGNALING_HANDSHAKE_WINDOW_MS = 10 * 1000;
-export const MAX_TRACKED_SIGNALING_HANDSHAKE_CLIENTS = 8192;
+const MAX_TRACKED_SIGNALING_HANDSHAKE_CLIENTS = 8192;
 
 export type SignalingHandshakeBudgetOptions = {
   maxLookupsPerWindow?: number;

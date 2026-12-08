@@ -6,36 +6,36 @@ export { SHARE_CODE_UNKNOWN_LOOKUP_RETRY_AFTER_SECONDS } from '../constants/sign
 // 这里不碰存储，Worker/DO 只把 SQLite 行与请求参数传进来，便于 node:test 直接覆盖。
 
 export const SHARE_CODE_DIGITS = 6;
-export const SHARE_CODE_MIN_VALUE = 100000;
-export const SHARE_CODE_SPAN = 900000;
+const SHARE_CODE_MIN_VALUE = 100000;
+const SHARE_CODE_SPAN = 900000;
 export const SHARE_CODE_PATTERN = /^\d{6}$/;
 export const SHARE_CODE_TTL_MS = 60 * 60 * 1000;
 /** 发送方可以要求更长的有效期（10m / 1h / 1d），但服务端最多给 24 小时。 */
 export const clampShareCodeTtlSeconds = (seconds: number): number =>
   Math.min(SHARE_CODE_MAX_TTL_MS / 1000, Math.max(SHARE_CODE_MIN_TTL_MS / 1000, Math.round(seconds)));
 
-export const SHARE_CODE_MIN_TTL_MS = 60 * 1000;
-export const SHARE_CODE_MAX_TTL_MS = 24 * 60 * 60 * 1000;
+const SHARE_CODE_MIN_TTL_MS = 60 * 1000;
+const SHARE_CODE_MAX_TTL_MS = 24 * 60 * 60 * 1000;
 
-export const normalizeShareCodeTtlMs = (ttlMs?: number | null): number => {
+const normalizeShareCodeTtlMs = (ttlMs?: number | null): number => {
   if (typeof ttlMs !== 'number' || !Number.isFinite(ttlMs)) {
     return SHARE_CODE_TTL_MS;
   }
   return Math.min(SHARE_CODE_MAX_TTL_MS, Math.max(SHARE_CODE_MIN_TTL_MS, Math.floor(ttlMs)));
 };
-export const SHARE_CODE_MAX_INSERT_ATTEMPTS = 8;
+const SHARE_CODE_MAX_INSERT_ATTEMPTS = 8;
 export const SHARE_CODE_MAX_BODY_BYTES = 4096;
-export const SHARE_CODE_SECRET_HASH_PATTERN = /^[0-9a-f]{64}$/;
-export const SHARE_CODE_MIN_TOKEN_LENGTH = 16;
-export const SHARE_CODE_MAX_TOKEN_LENGTH = 256;
+const SHARE_CODE_SECRET_HASH_PATTERN = /^[0-9a-f]{64}$/;
+const SHARE_CODE_MIN_TOKEN_LENGTH = 16;
+const SHARE_CODE_MAX_TOKEN_LENGTH = 256;
 export const SHARE_CODE_TAKEN_BODY = { error: 'code already in use' } as const;
 
 export const SHARE_CODE_REBIND_REJECTED_BODY = { error: 'peer id already registered' } as const;
 
 // 旧版 4 位口令形状的 peerId：已不再支持，仅用于给出明确的拒绝理由。
-export const LEGACY_SHARE_PEER_ID_PATTERN = /^aerodrop-\d{4}$/;
+const LEGACY_SHARE_PEER_ID_PATTERN = /^aerodrop-\d{4}$/;
 // 新 peerId：UUID 或 runtime 默认的 peer-<uuid>，只允许 URL 安全字符。
-export const SHARE_PEER_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
+const SHARE_PEER_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 
 export type ShareCodeRecord = {
   code: string;
@@ -84,7 +84,7 @@ export const constantTimeEqual = (left: string, right: string): boolean => {
   return diff === 0;
 };
 
-export const isLegacySharePeerId = (peerId: string): boolean =>
+const isLegacySharePeerId = (peerId: string): boolean =>
   LEGACY_SHARE_PEER_ID_PATTERN.test(peerId);
 
 export const isValidSharePeerId = (peerId: string): boolean =>
@@ -98,7 +98,7 @@ export const normalizeShareCode = (raw: string | null | undefined): string | nul
 export const isValidShareCodeSecretHash = (secretHash: unknown): secretHash is string =>
   typeof secretHash === 'string' && SHARE_CODE_SECRET_HASH_PATTERN.test(secretHash.toLowerCase());
 
-export const isValidSignalingToken = (token: unknown): token is string =>
+const isValidSignalingToken = (token: unknown): token is string =>
   typeof token === 'string'
   && token.length >= SHARE_CODE_MIN_TOKEN_LENGTH
   && token.length <= SHARE_CODE_MAX_TOKEN_LENGTH;
@@ -152,7 +152,7 @@ export const computeShareCodeSecretHash = async (secret: string, peerId: string)
   return toHex(signature);
 };
 
-export const verifyShareCodeSecretHash = async (
+const verifyShareCodeSecretHash = async (
   storedSecretHash: string,
   secret: string,
   peerId: string

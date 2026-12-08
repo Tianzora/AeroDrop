@@ -21,8 +21,7 @@ import {
   useTransform,
   type MotionValue,
 } from 'motion/react';
-import { HugeiconsIcon } from '@hugeicons/react';
-import { Tick02Icon } from '@hugeicons/core-free-icons';
+import { Check } from 'lucide-react';
 
 import { CODE_SLOTS_CSS } from './codeSlotsStyles';
 
@@ -89,11 +88,11 @@ export default function CodeSlots({
   caret = true,
   disabled = false,
   autoFocus = false,
-  accentColor = 'var(--color-night-100)',
-  inkColor = 'var(--color-night-100)',
-  slotColor = 'var(--color-slate-800)',
-  digitColor = 'var(--color-slate-950)',
-  dangerColor = 'var(--color-red-500)',
+  accentColor = 'var(--color-brand-600)',
+  inkColor = 'var(--color-slate-800)',
+  slotColor = 'var(--color-slate-50)',
+  digitColor = 'var(--color-white)',
+  dangerColor = 'var(--color-red-600)',
   slotSize = 44,
   gap = 8,
   radius = 12,
@@ -474,7 +473,7 @@ export default function CodeSlots({
         ))}
         <motion.span className="code-slots__wash" aria-hidden="true" style={{ clipPath: washClip }}>
           <motion.span className="code-slots__check" style={{ transform: checkTransform, opacity: checkOpacity }}>
-            <HugeiconsIcon icon={Tick02Icon} size={Math.round(slotSize * 0.6)} strokeWidth={2.2} />
+            <Check size={Math.round(slotSize * 0.6)} strokeWidth={2.2} />
           </motion.span>
         </motion.span>
         <motion.span

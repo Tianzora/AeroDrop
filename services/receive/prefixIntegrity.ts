@@ -14,7 +14,7 @@ export interface VerifyPersistedPrefixInput {
   chunkSize?: number;
 }
 
-export const DEFAULT_MAX_PREFIX_VERIFY_BYTES = 256 * 1024 * 1024;
+const DEFAULT_MAX_PREFIX_VERIFY_BYTES = 256 * 1024 * 1024;
 
 export const verifyPersistedPrefix = async (
   input: VerifyPersistedPrefixInput

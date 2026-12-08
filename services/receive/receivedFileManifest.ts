@@ -163,7 +163,7 @@ export interface ReceivedFileManifest {
   getSnapshot: () => ReceivedFileManifestSnapshot;
 }
 
-export const normalizeReceivedFileRelativePath = normalizeRelativePath;
+const normalizeReceivedFileRelativePath = normalizeRelativePath;
 
 const MAX_PATH_DEDUPE_SUFFIX = 1000;
 

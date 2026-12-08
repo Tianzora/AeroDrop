@@ -32,12 +32,9 @@
     "test:e2e:product-transfer": "start-server-and-test preview http://127.0.0.1:8787 test:e2e:product-transfer:raw",
     "test:e2e:product-transfer:raw": "playwright test --config=playwright.product.config.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.e2e.json --noEmit",
-    "deploy": "npm run build && wrangler deploy --config wrangler.jsonc",
-    "deploy:worker": "npm run deploy"
+    "deploy": "npm run build && wrangler deploy --config wrangler.jsonc"
   },
   "dependencies": {
-    "@hugeicons/core-free-icons": "^4.4.0",
-    "@hugeicons/react": "^1.1.10",
     "@number-flow/react": "^0.6.2",
     "@radix-ui/react-collapsible": "^1.2.1",
     "@radix-ui/react-slider": "^1.6.1",
@@ -66,7 +63,6 @@
     "wrangler": "^4.114.0"
   },
   "overrides": {
-    "esbuild": "0.28.1",
     "sharp": "^0.35.5",
     "undici": "^7.30.2",
     "ws": "^8.22.1"

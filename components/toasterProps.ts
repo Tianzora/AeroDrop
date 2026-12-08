@@ -9,7 +9,7 @@ import type { ToasterProps } from 'sonner';
  */
 export const TOASTER_PROPS: ToasterProps = {
   position: 'bottom-center',
-  theme: 'system',
+  theme: 'light',
   duration: 4000,
   offset: 16,
   mobileOffset: 16,

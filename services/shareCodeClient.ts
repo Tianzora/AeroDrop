@@ -213,7 +213,7 @@ export const resumeShareCode = (
 ): Promise<ResumeShareCodeResult> => changeShareCodeState(input, 'resume', options);
 
 // 与 shareCodeSession 的契约：secret 用 32 字节随机 hex，绑定哈希走 registry 的同一实现。
-export const SHARE_CODE_SECRET_BYTES = 32;
+const SHARE_CODE_SECRET_BYTES = 32;
 
 export const createShareSecret = (): string => {
   const bytes = new Uint8Array(SHARE_CODE_SECRET_BYTES);

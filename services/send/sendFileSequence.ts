@@ -129,11 +129,10 @@ export const runSendFileSequence = async (deps: SendFileSequenceDeps): Promise<v
 
   deps.incrementActiveTransfers();
 
-  // Start with WAN profile, then auto-adapt by live RTT/loss/bitrate stats.
+  // Start with WAN profile, then update route profile when live connection stats arrive.
   const defaultFlow: AdaptiveFlowProfile = {
     ...deriveAdaptiveFlow(
       { isLan: false, isRelay: false, protocol: 'udp' },
-      { rttMs: null, lossPct: null, availableOutgoingBitrate: null },
       conn.peerConnection.sctp?.maxMessageSize,
     ),
     lastUpdatedAt: Date.now(),

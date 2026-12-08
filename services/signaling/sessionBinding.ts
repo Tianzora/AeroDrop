@@ -165,15 +165,6 @@ export const buildNextSessionProofHistory = (input: {
   return entries.slice(-SESSION_PROOF_HISTORY_LIMIT);
 };
 
-/**
- * 客户端：为一次分享会话生成密钥摘要。明文 secret 不离开内存、也不上行，服务端只比较摘要。
- * 每次开始分享生成一次并复用（重建 peer / 信令重连必须带同一个摘要，否则会被自己拒掉）。
- */
-export const createSessionSecretHash = async (): Promise<string> => {
-  const secret = crypto.getRandomValues(new Uint8Array(SESSION_SECRET_BYTES));
-  return toHex(await crypto.subtle.digest('SHA-256', secret));
-};
-
 /** 服务端：签发下一代会话凭证（明文只出现在这一条 WebSocket 帧里，落库的是摘要）。 */
 export const createSessionProof = (): string => {
   const proof = crypto.getRandomValues(new Uint8Array(SESSION_SECRET_BYTES));

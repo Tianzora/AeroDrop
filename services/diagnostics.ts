@@ -1,7 +1,7 @@
 import { TransferState } from '../types/index.ts';
 
-export const DIAGNOSTICS_QUERY_KEY = 'debugLogs';
-export const DIAGNOSTICS_STORAGE_KEY = 'aerodrop_debug_logs';
+const DIAGNOSTICS_QUERY_KEY = 'debugLogs';
+const DIAGNOSTICS_STORAGE_KEY = 'aerodrop_debug_logs';
 
 export interface DiagnosticsModeInput {
   envEnabled?: boolean;
@@ -31,7 +31,7 @@ export const resolveDiagnosticsMode = (input: DiagnosticsModeInput = {}): boolea
   return storedValue === '1' || storedValue === 'true' || storedValue === 'yes';
 };
 
-export const isDiagnosticsConsoleEnabled = (): boolean => {
+const isDiagnosticsConsoleEnabled = (): boolean => {
   try {
     const search = typeof window !== 'undefined' ? window.location.search : '';
     const storedValue =

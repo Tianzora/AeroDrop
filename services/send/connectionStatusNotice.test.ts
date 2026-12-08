@@ -6,8 +6,6 @@ import {
   createConnectionStatusController,
   createConnectionStatusNotice,
   isConnectionStatusNoticeActive,
-  resolveConnectionStatus,
-  shouldApplyRoutineConnectionStatus,
 } from './connectionStatusNotice.ts';
 
 const NOW = 1_000_000;
@@ -65,18 +63,10 @@ test('过期的提示不会残留成状态行文案', () => {
   });
 });
 
-test('纯函数语义：窗口边界与最终文案', () => {
+test('纯函数语义：窗口边界', () => {
   const notice = createConnectionStatusNotice(NOTICE_TEXT, NOW);
   assert.equal(notice.expiresAt, NOW + CONNECTION_STATUS_NOTICE_MS);
   assert.equal(isConnectionStatusNoticeActive(notice, NOW), true);
   assert.equal(isConnectionStatusNoticeActive(notice, NOW + CONNECTION_STATUS_NOTICE_MS), false);
   assert.equal(isConnectionStatusNoticeActive(null, NOW), false);
-
-  assert.equal(shouldApplyRoutineConnectionStatus(notice, NOW + 3_000), false);
-  assert.equal(shouldApplyRoutineConnectionStatus(notice, NOW + CONNECTION_STATUS_NOTICE_MS), true);
-  assert.equal(resolveConnectionStatus(notice, '已连接 2 个设备', NOW + 3_000), NOTICE_TEXT);
-  assert.equal(
-    resolveConnectionStatus(notice, '已连接 2 个设备', NOW + CONNECTION_STATUS_NOTICE_MS),
-    '已连接 2 个设备',
-  );
 });

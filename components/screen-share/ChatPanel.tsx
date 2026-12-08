@@ -157,7 +157,7 @@ export const MemberRow: React.FC<{ avatar: string; name: string; isSelf?: boolea
 );
 
 /** 音量浮层宽度（px），定位夹取与渲染共用同一常量。 */
-export const VOLUME_POPOVER_WIDTH = 250;
+const VOLUME_POPOVER_WIDTH = 250;
 
 const TAB_ORDER = ['chat', 'voice'] as const;
 type ChatTab = (typeof TAB_ORDER)[number];

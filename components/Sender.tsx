@@ -472,7 +472,7 @@ export const Sender: React.FC<SenderProps> = ({ onNotification, deviceName, onBu
     metrics: ConnectionMetrics,
     maxMessageSize?: number | null,
   ) => {
-    const next = deriveAdaptiveFlow(route, metrics, maxMessageSize);
+    const next = deriveAdaptiveFlow(route, maxMessageSize);
     const prev = peerAdaptiveFlowRef.current.get(peerId);
     if (
       prev &&
