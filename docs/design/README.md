@@ -35,14 +35,14 @@ AeroDrop 把一次跨设备传输压缩成「打开页面 → 看到口令或拖
 ```
 App shell
 ├── Header：品牌 / 网络风险提示 / 个人菜单 / PWA 安装
-├── Mode switcher：发送 · 接收 · 屏幕共享（3D 翻面切换）
+├── Mode switcher：发送 · 接收 · 屏幕共享（AppModeNav / GooeyNav 液体切换 + 卡片 3D 翻面）
 └── Main
     ├── 单页卡片（发送 / 接收 / 共享未进房）
     └── 房间壳（共享已进房）
         ├── 舞台：视频 / 空闲 / 暂停 / 失效
         ├── 实时链接字段
-        ├── 互动面板：聊天 / 语音
-        └── 底部操作：分段操作条（切换 / 停止 / 结束，或顶替 / 离开）
+        ├── 互动面板：聊天 / 语音（桌面右栏，移动端底部抽屉 InteractionDrawer）
+        └── 底部操作：一排胶囊操作条（切换 / 停止 / 结束，或顶替 / 离开）
 ```
 
 ## 3. 页面骨架
@@ -91,7 +91,6 @@ App shell
 | [foundations.md](./foundations.md) | 颜色、字体、间距、圆角、阴影、动效、图标、焦点、主题 | 写样式前 |
 | [components.md](./components.md) | 每个组件的结构、尺寸、状态、文案、代码位置 | 改组件前 |
 | [patterns.md](./patterns.md) | 三条主流程、错误恢复、响应式、动效编排、文案、可访问性 | 做新页面或改流程前 |
-| [../ROADMAP-next.md](../ROADMAP-next.md) | 阶段计划与基线 | 排期前 |
 | [../design-scale-out.md](../design-scale-out.md) | 信令分片与 SFU 演进 | 改共享架构前 |
 
 ## 6. 质量门槛

@@ -65,9 +65,10 @@ Worker 会把该 WebSocket 请求转发到 `SignalingHub` Durable Object，由�
 
 | 端点 | 作用 |
 |---|---|
-| `POST /api/share-code` `{peerId, secretHash}` | 生成 6 位数字口令，与随机 `peerId` 绑定（TTL 1 小时） |
+| `POST /api/share-code` `{peerId, secretHash}` | 生成 6 位数字口令，与随机 `peerId` 绑定（默认 TTL 1 小时，屏幕共享房号 24 小时并每 30 分钟续期） |
 | `GET /api/share-code?code=NNNNNN` | 用口令兑换 `peerId`（限流 30 次/10 秒/IP） |
-| `POST /api/share-code/<code>/revoke` | 发送方结束分享时注销 |
+| `POST /api/share-code/<code>/revoke` | 发送方结束分享或离开页面时注销（支持 `graceMs` 延迟注销） |
+| `POST /api/share-code/<code>/resume` | 宽限期内恢复待注销的口令绑定 |
 
 发送方生成随机 `peerId` 与 secret，用 `HMAC(secret, peerId)` 登记；接收方只拿口令换 `peerId`。
 这样「一个脚本占满 9000 个码」的老问题不再成立（口令无法被客户端抢注，且不能枚举 `peerId`）。
@@ -145,7 +146,8 @@ POST https://rtc.live.cloudflare.com/v1/turn/keys/<CF_TURN_TOKEN_ID>/credentials
 ## Testing
 
 - `npm run typecheck` 同时检查应用源码与 `e2e/`（`tsconfig.json` + `tsconfig.e2e.json`）。
-- `npm run test:services` / `npm run test:components` / `npm run test:scripts`，或 `npm run test:all` 一次跑完全部 Node 测试。
+- `npm run test:services` / `npm run test:components` / `npm run test:scripts` / `npm run test:property`，或 `npm run test:all` 一次跑完全部 Node 测试。
+- `npm run bench:throughput -- --quick` 运行应用管线吞吐基准（详情见 [`docs/transfer-perf.md`](docs/transfer-perf.md)）。
 - `npm run test:e2e` 用 `vite build --mode e2e` 构建后再跑 Playwright：只有该模式会编译 E2E 测试钩子（`services/e2eHooks.ts`），生产构建里 `__AERODROP_E2E__` 不生效。
 - `e2e/rtc-datachannel.spec.ts`（`npm run test:e2e:rtc`）是**浏览器能力基准**：它直接开原生 `RTCPeerConnection` 测吞吐与中继矩阵，不加载应用、不覆盖产品代码，缺 TURN 变量时会 skip。产品链路以 `e2e/product-transfer.spec.ts` 为准。
 
@@ -153,16 +155,18 @@ POST https://rtc.live.cloudflare.com/v1/turn/keys/<CF_TURN_TOKEN_ID>/credentials
 
 ```text
 components/      UI 层（Receiver/Sender/ScreenShare 与 .tsx 子组件）
-docs/design/     UI 设计框架（纳入 Git；其余 docs/ 内容默认本地）
-constants/       传输常量（TRANSFER_CONFIG、FLOW_CONTROL 等）
+constants/       传输与信令共享常量（TRANSFER_CONFIG、FLOW_CONTROL、signaling 等）
+docs/            白名单架构/设计文档（design/、design-scale-out.md、invariants.md、transfer-perf.md）
 e2e/             Playwright 用例与页面内测试夹具
-demo/            本地演示调试台（不入 Git，仅 --mode demo 构建）
+property/        基于随机种子的属性测试套件
 public/          静态资源、PWA manifest、StreamSaver 的 sw.js / mitm.html
-scripts/         Node 测试收集与执行入口（node-test-args.mjs / run-node-tests.mjs）
-services/        协议、连接与降级策略、收发与持久化、TURN/诊断
+scripts/         Node 测试入口、覆盖率守卫与吞吐基准脚本
+services/        协议、连接与降级策略、收发与持久化、信令/TURN/诊断
 src/worker.ts    Worker 入口（API + 信令 + Durable Object + 静态资源）
 types/           协议与共享类型（P2P_PROTOCOL_VERSION 在此）
 ```
+
+> 注：本地可选演示调试台（`demo/`，通过 `--mode demo` 启动）按约定不纳入 Git。
 
 ## License
 
