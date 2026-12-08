@@ -16,5 +16,7 @@ export const TOASTER_PROPS: ToasterProps = {
   /* sonner 的容器本身是 aria-live="polite" 的 section；这里只把它默认的英文
      「Notifications」换成中文，免得读屏用户听到一半英文。 */
   containerAriaLabel: '通知',
-  toastOptions: { className: 'font-sans', style: { fontSize: '14px' } },
+  /* 通知只做展示，不含可点操作：pointer-events: none 让 toast 不拦截点击，
+     也不会因为 hover 暂停自动消失而长期遮挡下方「停止共享」按钮。 */
+  toastOptions: { className: 'font-sans', style: { fontSize: '14px', pointerEvents: 'none' } },
 };
