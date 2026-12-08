@@ -13,7 +13,6 @@
  * 用法：
  *   node ./scripts/check-coverage-scope.mjs [--scope=services|components]
  *                                          [--min-lines=85] [--min-branches=78] [--min-functions=75]
- *   node ./scripts/check-coverage-scope.mjs --self-test   （校验解析/判定规则本身）
  *
  * 说明：只解析人类可读报告里的路径，不额外引入依赖。报告行按「完整相对路径 → 路径
  * 后缀」映射回 git 清单，而不是只比 basename：两个不同目录的同名文件（例如两个
@@ -24,9 +23,7 @@
  * 打破，这里直接失败，而不是安静地漏掉一批文件。
  *
  * 白名单本身也有预算（每个 scope 的 `allowlistBudget`）：条目数上限 + 被排除行数占本
- * scope 总行数的比例上限。没有这条，白名单可以一路自我扩张 —— 每加一条，「报告行数 >=
- * 期望 - 白名单」这条校验还会自动跟着放宽，最后行门槛只覆盖四分之一的代码。
- * `--self-test` 校验规则本身（合成 fixture）；行数占比的判定发生在 `--scope=...` 运行时。
+ * scope 总行数的比例上限。解析、判定、预算与阈值政策单测见 `scripts/check-coverage-scope.test.ts`。
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -120,27 +117,17 @@ const SCOPES = {
     // PWAInstallPrompt 在 Node 里本来就能加载（实测 import 成功），却没有任何组件测试
     // import 它们。没有这条冒烟，它们永远进不了分母，守卫就又变成一句空话。
     suiteTargets: ['components', 'scripts/component-import-smoke.test.ts'],
-    // 阈值 = 本轮实测基线（行 63.80 / 分支 83.08 / 函数 30.14）各留约 1–2 点回归余量。
-    // 函数门槛从 40 降到 29 是分母扩张的直接结果：ScreenShare/Sender 进入分母后多出
-    // 5166 行状态机代码，这些代码只被 SSR 渲染触达了顶层函数，函数级触达率必然被摊薄；
-    // 用 29 拦住「连顶层都加载不了」的回归，更细的状态机路径靠 e2e + 后续补测。
-    defaults: { minLines: '60', minBranches: '80', minFunctions: '26' },
-    // 白名单预算：1 条 / 25% 行。Receiver 是唯一的例外（见下）；ScreenShare 与 Sender
-    // 已经由 components/ScreenShare.test.tsx、components/Sender.test.tsx 加载进分母。
-    // 上限从 80% 收紧到 25%：再多挪一个中等文件进来就会红，白名单不能再当「整块逻辑
-    // 退出分母」的后门。
-    allowlistBudget: { maxEntries: 1, maxExcludedLineShare: 0.25 },
-    allowedUncovered: new Map([
-      [
-        'components/Receiver.tsx',
-        'import 链上的 streamsaver 在模块顶层读 document（node_modules/streamsaver/StreamSaver.js 顶部），Node 里 import 即抛 ReferenceError: document is not defined；下载/续传路径由 Playwright e2e 覆盖，屏幕共享状态机路径由 test:e2e:product-transfer 的 22 条 screenshare 用例覆盖',
-      ],
-    ]),
+    // 阈值 = 全量组件（含 Receiver/ScreenShare/Sender）进入分母后的回归基线。
+    defaults: { minLines: '60', minBranches: '75', minFunctions: '23' },
+    // 白名单预算归零：Receiver 已按需动态加载 streamsaver，components/ 全部生产文件
+    // 均已进入 Node 覆盖率分母，不允许再开白名单后门。
+    allowlistBudget: { maxEntries: 0, maxExcludedLineShare: 0 },
+    allowedUncovered: new Map(),
   },
 };
 
 // ---------------------------------------------------------------------------
-// 纯函数：解析报告、判定是否失败。--self-test 直接复用它们，避免「测的是另一套逻辑」。
+// 纯函数：解析报告、判定是否失败（供 CLI 与 scripts/check-coverage-scope.test.ts 复用）。
 // ---------------------------------------------------------------------------
 
 /** 解析人类可读覆盖率报告，只保留「报告里的路径 + line%」；表头/分隔线/目录行不计入。 */
@@ -398,10 +385,6 @@ const describeFailures = (state) => {
   return failures;
 };
 
-// ---------------------------------------------------------------------------
-// --self-test：用内联 fixture 固定「报告格式 + 判定规则」，上游输出格式一变就红。
-// ---------------------------------------------------------------------------
-
 /**
  * 白名单理由的机械校验：理由要够长，且里面引用的测试文件必须真实存在（查工作树，
  * 含未跟踪文件）。理由里写「已有单测 X」而 X 不存在，是最容易混过去的假理由。
@@ -419,616 +402,169 @@ const auditAllowlistReason = ({ reason, knownPaths }) => {
   return failures;
 };
 
-const SELF_TEST_CASES = [
-  {
-    name: 'ℹ 行（本地 Node 24）能解析',
-    report: 'ℹ  Foo.tsx               | 100.00 |  100.00 |  100.00 | \nℹ all files               | 100.00 |  100.00 |  100.00 | ',
-    expected: ['components/Foo.tsx'],
-    allowedUncovered: new Map(),
-    wantFailure: null,
-  },
-  {
-    name: '# 行（CI 上的 Node 22）能解析',
-    report: '#  Foo.tsx               |  50.00 |   50.00 |   50.00 | 3-4',
-    expected: ['components/Foo.tsx'],
-    allowedUncovered: new Map(),
-    wantFailure: null,
-  },
-  {
-    name: 'ANSI 彩色行能解析',
-    report: '\u001b[33mℹ  Foo.tsx               |  50.00 |   50.00 |   50.00 |\u001b[39m',
-    expected: ['components/Foo.tsx'],
-    allowedUncovered: new Map(),
-    wantFailure: null,
-  },
-  {
-    name: '表头/分隔线/目录行不计入行数',
-    report: [
-      'ℹ file                    | line % | branch % | funcs % | uncovered lines',
-      'ℹ ------------------------ | ------ | -------- | ------- |',
-      'ℹ components              |        |          |         |',
-      'ℹ  Foo.tsx               | 100.00 |  100.00 |  100.00 |',
-    ].join('\n'),
-    expected: ['components/Foo.tsx'],
-    allowedUncovered: new Map(),
-    wantFailure: null,
-    wantRowCount: 1,
-  },
-  {
-    name: '缺失文件会被点名',
-    report: 'ℹ  Foo.tsx               | 100.00 |  100.00 |  100.00 |',
-    expected: ['components/Foo.tsx', 'components/Bar.tsx'],
-    allowedUncovered: new Map(),
-    wantFailure: 'components/Bar.tsx',
-  },
-  {
-    name: '白名单文件缺失只作为例外记录',
-    report: 'ℹ  Foo.tsx               | 100.00 |  100.00 |  100.00 |',
-    expected: ['components/Foo.tsx', 'components/Bar.tsx'],
-    allowedUncovered: new Map([['components/Bar.tsx', 'self-test']]),
-    wantFailure: null,
-    wantAllowedMissing: ['components/Bar.tsx'],
-  },
-  {
-    name: 'line 覆盖率 0% 判失败',
-    report: 'ℹ  Foo.tsx               |   0.00 |    0.00 |    0.00 | 1-40',
-    expected: ['components/Foo.tsx'],
-    allowedUncovered: new Map(),
-    wantFailure: 'line 覆盖率为 0%',
-  },
-  {
-    name: '白名单文件 0% 不重复报',
-    report: 'ℹ  Foo.tsx               |   0.00 |    0.00 |    0.00 | 1-40',
-    expected: ['components/Foo.tsx'],
-    allowedUncovered: new Map([['components/Foo.tsx', 'self-test']]),
-    wantFailure: null,
-  },
-  {
-    name: '报告行数不足判解析失效',
-    report: 'ℹ  Foo.tsx               | 100.00 |  100.00 |  100.00 |',
-    expected: ['components/Foo.tsx', 'components/Bar.tsx', 'components/Baz.tsx', 'components/Qux.tsx'],
-    allowedUncovered: new Map([
-      ['components/Baz.tsx', 'self-test'],
-      ['components/Qux.tsx', 'self-test'],
-    ]),
-    wantFailure: '解析规则可能已失效',
-  },
-  {
-    name: '报告行给完整相对路径（services 组）能对上',
-    report: 'ℹ services/receive/persistedDirectoryHandle.ts | 100.00 | 100.00 | 100.00 |',
-    expected: ['services/receive/persistedDirectoryHandle.ts'],
-    allowedUncovered: new Map(),
-    wantFailure: null,
-  },
-  {
-    // 这条 fixture 专治「目录栈被绕过」：两个不同目录下都有 sendChunkSize.ts，报告里
-    // 只有目录行 + 裸文件名。目录栈正确时两行各自命中唯一文件；一旦 prefix 失效、裸名
-    // 退化成后缀匹配，两行就会同时命中两个文件（同名遮蔽）而判红。旧版本只放一个文件
-    // 时，后缀兜底会把它认成命中，这条检查其实什么都没测。
-    name: '分组缩进的裸文件名必须按目录栈还原（同名文件在另一目录也存在）',
-    report: [
-      '\u2139 services                  |        |          |         |',
-      '\u2139  transfer                 |        |          |         |',
-      '\u2139   sendChunkSize.ts        |  90.00 |   70.00 |   50.00 |',
-      '\u2139 src                       |        |          |         |',
-      '\u2139  transfer                 |        |          |         |',
-      '\u2139   sendChunkSize.ts        |  80.00 |   60.00 |   40.00 |',
-      '\u2139 all files                 |  85.00 |   65.00 |   45.00 |',
-    ].join(NEWLINE),
-    expected: ['services/transfer/sendChunkSize.ts', 'src/transfer/sendChunkSize.ts'],
-    allowedUncovered: new Map(),
-    wantFailure: null,
-    wantRowCount: 2,
-  },
-  {
-    name: '工作树里未跟踪的新文件只提示、不判红',
-    report:
-      '\u2139 services                                   |        |          |         |' +
-      NEWLINE +
-      '\u2139  screenShare                              |        |          |         |' +
-      NEWLINE +
-      '\u2139   shareStreamLifecycle.ts                 |   0.00 |    0.00 |    0.00 | 1-40' +
-      NEWLINE +
-      '\u2139 all files                                 |   0.00 |    0.00 |    0.00 |',
-    expected: [],
-    allowedUncovered: new Map(),
-    untrackedFiles: new Set(['services/screenShare/shareStreamLifecycle.ts']),
-    wantFailure: null,
-    wantUntracked: ['services/screenShare/shareStreamLifecycle.ts'],
-  },
-  {
-    name: '报告行给后缀路径（components 组印成 receiver/X.tsx）能对上',
-    report: 'ℹ receiver/ReceiverUI.tsx | 60.00 | 50.00 | 58.00 |',
-    expected: ['components/receiver/ReceiverUI.tsx'],
-    allowedUncovered: new Map(),
-    wantFailure: null,
-  },
-  {
-    name: 'scope 内掉点会红（门槛只看 all files 汇总行）',
-    report:
-      '\u2139 Foo.tsx | 40.00 | 58.00 | 40.00 |' + NEWLINE + '\u2139 all files | 51.80 | 58.00 | 40.00 |',
-    expected: ['components/Foo.tsx'],
-    allowedUncovered: new Map(),
-    wantFailure: null,
-    // 组件目录之外被顺带加载的文件已经被 coverageExclude 挡在这次报告之外，所以这里
-    // 的汇总行就是组件自己的口径：51.8% 必须红。
-    thresholds: { minLines: 60, minBranches: 58, minFunctions: 40 },
-    wantThresholdFailure: '行覆盖率 51.80% 低于门槛 60%',
-  },
-  {
-    name: 'exclude 生效的报告：scope 数字达标即通过',
-    report:
-      '\u2139 Foo.tsx | 90.00 | 70.00 | 50.00 |' + NEWLINE + '\u2139 all files | 62.00 | 60.00 | 45.00 |',
-    expected: ['components/Foo.tsx'],
-    allowedUncovered: new Map(),
-    wantFailure: null,
-    thresholds: { minLines: 60, minBranches: 58, minFunctions: 40 },
-    wantThresholdFailure: null,
-  },
-  {
-    name: '报告缺少 all files 汇总行按解析失效处理',
-    report: '\u2139 Foo.tsx | 100.00 | 100.00 | 100.00 |',
-    expected: ['components/Foo.tsx'],
-    allowedUncovered: new Map(),
-    wantFailure: null,
-    thresholds: { minLines: 60, minBranches: 58, minFunctions: 40 },
-    wantThresholdFailure: 'all files 汇总行',
-  },
-  {
-    name: '范围外文件混进报告（exclude 失效）必须失败',
-    report:
-      '\u2139 Foo.tsx | 100.00 | 100.00 | 100.00 |' +
-      NEWLINE +
-      '\u2139 constants/transfer.ts | 10.00 | 10.00 | 10.00 |' +
-      NEWLINE +
-      '\u2139 all files | 55.00 | 55.00 | 55.00 |',
-    expected: ['components/Foo.tsx'],
-    allowedUncovered: new Map(),
-    wantFailure: '不属于本 scope',
-  },
-  {
-    name: '同名文件遮蔽（两个目录同名、报告只给裸名）必须失败',
-    report: 'ℹ Foo.tsx | 100.00 | 100.00 | 100.00 |',
-    // 只比 basename 时这两个文件会被同一个 `Foo.tsx` 行同时「满足」，行数校验
-    // （2 - 1 白名单 = 1 行）也照样通过 —— 这条 fixture 就是拦这个洞的。
-    expected: ['services/a/Foo.tsx', 'services/b/Foo.tsx'],
-    allowedUncovered: new Map([['services/b/Foo.tsx', 'self-test']]),
-    wantFailure: '同名遮蔽',
-  },
-  {
-    name: '白名单条目属于别的 scope 必须失败',
-    report: [
-      'ℹ all files               |  90.00 |    90.00 |   90.00 |',
-      'ℹ services/a/Foo.tsx      |  90.00 |    90.00 |   90.00 |',
-    ].join(NEWLINE),
-    expected: ['services/a/Foo.tsx'],
-    allowedUncovered: new Map([['components/Other.tsx', 'self-test']]),
-    wantFailure: '不属于本 scope',
-  },
-];
-
-// 白名单预算的 fixture：合成数据，只验证规则本身（条目数上限 / 行数占比上限）。
-const BUDGET_CASES = [
-  {
-    name: '白名单在预算内可以通过',
-    entries: [{ lines: 10 }, { lines: 20 }],
-    totalLines: 1000,
-    limit: { maxEntries: 2, maxExcludedLineShare: 0.7 },
-    wantFailure: null,
-  },
-  {
-    name: '白名单多一条就超条目上限，必须失败',
-    entries: [{ lines: 10 }, { lines: 20 }, { lines: 30 }],
-    totalLines: 1000,
-    limit: { maxEntries: 2, maxExcludedLineShare: 0.7 },
-    wantFailure: '超过上限 2 条',
-  },
-  {
-    name: '被排除行数占比超上限，必须失败',
-    entries: [{ lines: 700 }, { lines: 60 }],
-    totalLines: 1000,
-    limit: { maxEntries: 3, maxExcludedLineShare: 0.7 },
-    wantFailure: '超过上限 70%',
-  },
-  {
-    name: '总行数算成 0 时占比预算必须失败，不能当成 0% 通过',
-    entries: [{ lines: 10 }],
-    totalLines: 0,
-    limit: { maxEntries: 3, maxExcludedLineShare: 0.8 },
-    wantFailure: '总行数算出来是 0',
-  },
-  {
-    name: '条目上限配置坏掉，必须失败',
-    entries: [{ lines: 1 }],
-    totalLines: 10,
-    limit: { maxEntries: Number.NaN, maxExcludedLineShare: 0.7 },
-    wantFailure: '条目上限配置不是数字',
-  },
-];
-
-// 阈值政策 fixture：只比对「真实 SCOPES 与文档口径」。没有这一组，把 services 的 85 改成
-// 50、把 maxEntries 2 改成 5 之后，所有解析/判定 fixture 依然全绿 —— 规则没坏，门槛却被
-// 静默放宽了。放宽门槛是政策变更，必须同时改这里（并在评审里解释），改一个数字过不了自检。
-const POLICY_CASES = [
-  { name: 'services 行门槛 85', scope: 'services', path: ['defaults', 'minLines'], expected: 85 },
-  { name: 'services 分支门槛 78', scope: 'services', path: ['defaults', 'minBranches'], expected: 78 },
-  { name: 'services 函数门槛 75', scope: 'services', path: ['defaults', 'minFunctions'], expected: 75 },
-  { name: 'services 白名单条目上限 2', scope: 'services', path: ['allowlistBudget', 'maxEntries'], expected: 2 },
-  { name: 'services 白名单行占比上限 5%', scope: 'services', path: ['allowlistBudget', 'maxExcludedLineShare'], expected: 0.05 },
-  { name: 'components 行门槛 60', scope: 'components', path: ['defaults', 'minLines'], expected: 60 },
-  { name: 'components 分支门槛 80', scope: 'components', path: ['defaults', 'minBranches'], expected: 80 },
-  { name: 'components 函数门槛 26', scope: 'components', path: ['defaults', 'minFunctions'], expected: 26 },
-  { name: 'components 白名单条目上限 1', scope: 'components', path: ['allowlistBudget', 'maxEntries'], expected: 1 },
-  { name: 'components 白名单行占比上限 25%', scope: 'components', path: ['allowlistBudget', 'maxExcludedLineShare'], expected: 0.25 },
-];
-
-const readPolicyValue = (scope, keys) => keys.reduce((node, key) => node?.[key], scope);
-
-// 白名单理由的 fixture：knownPaths 是合成的，只验证「引用的测试文件必须存在」。
-const REASON_CASES = [
-  {
-    name: '理由引用真实存在的测试文件可以通过',
-    reason: '模块顶层读取 self，算法本体在 services/hashUtils.ts，已有单测 services/hashUtils.test.ts 覆盖',
-    knownPaths: ['services/hashUtils.test.ts'],
-    wantFailure: null,
-  },
-  {
-    name: '理由引用不存在的测试文件必须失败',
-    reason: '模块顶层读取 self，算法本体在 services/hashUtils.ts，已有单测 services/hashUtils.test.ts 覆盖',
-    knownPaths: ['services/connectionPolicy.test.ts'],
-    wantFailure: '不存在的测试文件 services/hashUtils.test.ts',
-  },
-  {
-    name: '理由太短必须失败',
-    reason: '跑不了',
-    knownPaths: [],
-    wantFailure: '理由太短',
-  },
-];
-
-const runSelfTest = () => {
-  const failures = [];
-  for (const testCase of SELF_TEST_CASES) {
-    const rows = parseReport(testCase.report);
-    const state = inspect({
-      expected: testCase.expected,
-      rows,
-      allowedUncovered: testCase.allowedUncovered,
-      untrackedFiles: testCase.untrackedFiles ?? new Set(),
-    });
-    const problems = describeFailures(state);
-
-    if (testCase.wantRowCount !== undefined && state.rowCount !== testCase.wantRowCount) {
-      failures.push(
-        `[${testCase.name}] 期望解析出 ${testCase.wantRowCount} 行，实际 ${state.rowCount} 行`
-      );
-    }
-    if (testCase.wantFailure === null) {
-      if (problems.length > 0) {
-        failures.push(`[${testCase.name}] 期望通过，实际失败：\n${problems.join('\n')}`);
-      }
-    } else if (!problems.some((problem) => problem.includes(testCase.wantFailure))) {
-      failures.push(
-        `[${testCase.name}] 期望失败信息包含「${testCase.wantFailure}」，实际：\n${problems.join('\n') || '（无失败）'}`
-      );
-    }
-    for (const pending of testCase.wantUntracked ?? []) {
-      if (!state.untracked.includes(pending)) {
-        failures.push(`[${testCase.name}] 期望 ${pending} 被记为未跟踪提示，实际没有`);
-      }
-    }
-    for (const allowed of testCase.wantAllowedMissing ?? []) {
-      if (!state.allowedMissing.includes(allowed)) {
-        failures.push(`[${testCase.name}] 期望 ${allowed} 被记为已知例外，实际没有`);
-      }
-    }
-    if (testCase.thresholds) {
-      const problems = evaluateThresholds({
-        aggregate: parseAggregate(testCase.report),
-        thresholds: testCase.thresholds,
-      });
-      if (testCase.wantThresholdFailure === null) {
-        if (problems.length > 0) {
-          failures.push(`[${testCase.name}] 期望门槛通过，实际失败：${problems.join('；')}`);
-        }
-      } else if (!problems.some((problem) => problem.includes(testCase.wantThresholdFailure))) {
-        failures.push(
-          `[${testCase.name}] 期望门槛失败信息包含「${testCase.wantThresholdFailure}」，实际：${problems.join('；') || '（无失败）'}`
-        );
-      }
-    }
-  }
-
-  // 白名单和排除项的卫生检查：条目过期、理由失真、白名单悄悄扩张，都会让守卫变成
-  // 一句空话。这些检查是数据驱动的（直接读 git 清单与源码行数），不是内联 fixture。
-  const allTracked = listTrackedSources(['.']);
-  const knownPaths = listKnownPaths();
-  for (const [scopeName, scope] of Object.entries(SCOPES)) {
-    for (const [file, reason] of scope.allowedUncovered) {
-      if (!allTracked.includes(file)) {
-        failures.push(`[${scopeName}] 白名单条目 ${file} 不在 git 清单里（条目已过期或路径写错）`);
-      }
-      for (const problem of auditAllowlistReason({ reason, knownPaths })) {
-        failures.push(`[${scopeName}] 白名单条目 ${file}：${problem}`);
-      }
-    }
-    for (const pattern of scope.coverageExclude) {
-      const prefix = pattern.replace(/\/\*\*$/, '/');
-      const hits = allTracked.filter((file) => file === pattern || file.startsWith(prefix));
-      if (hits.length === 0) {
-        failures.push(`[${scopeName}] coverageExclude 条目 ${pattern} 没有命中任何源文件（过期或写错）`);
-      }
-      const own = scope.listFiles().filter((file) => file === pattern || file.startsWith(prefix));
-      if (own.length > 0) {
-        failures.push(
-          `[${scopeName}] coverageExclude 把本 scope 的源文件也排除了（${own.slice(0, 3).join(' / ')}…），门槛会失去意义`
-        );
-      }
-    }
-    // 条目数上限在这里也判：白名单条数不该悄悄增长，这是政策问题，与当前覆盖率无关。
-    const scopeFiles = scope.listFiles();
-    const entries = scopeFiles
-      .filter((file) => scope.allowedUncovered.has(file))
-      .map((file) => ({ file, lines: countSourceLines(file) }));
-    const totalLines = scopeFiles.reduce((sum, file) => sum + countSourceLines(file), 0);
-    const budgetReport = evaluateAllowlistBudget({
-      entries,
-      totalLines,
-      budget: scope.allowlistBudget,
-    });
-    for (const problem of budgetReport.entryFailures) failures.push(`[${scopeName}] ${problem}`);
-    // 行数占比不在这里判：真实树的数字由 `--scope=...` 运行时判定（components 目前已知
-    // 超标，自检必须保持可跑，否则「先修哪一项」的标志物会一起失效）。但也不能对超标的
-    // 现状沉默，所以把这行数字打出来。
-    if (budgetReport.shareFailures.length > 0) {
-      console.warn(
-        `check-coverage-scope: 注意 [${scopeName}] ${formatAllowlistBudget(budgetReport, scope.allowlistBudget)} —— 该 scope 运行时判定会因此失败`
-      );
-    }
-  }
-
-  // 理由审计用的是真实 knownPaths：合成 fixture 只能证明规则本身，证明不了
-  // `listKnownPaths()` 取到的是真 git 清单（旧实现按 basename 会漏掉 *.test.ts）。
-  if (!knownPaths.has('scripts/check-coverage-scope.test.ts')) {
-    failures.push('真实 knownPaths 里没有 scripts/check-coverage-scope.test.ts：listKnownPaths 取值不对');
-  }
-  const realReasonProblems = auditAllowlistReason({
-    reason: '算法本体在 scripts/check-coverage-scope.test.ts 里覆盖，这里只是入口',
-    knownPaths,
-  });
-  if (realReasonProblems.length > 0) {
-    failures.push(
-      `引用真实存在的测试文件仍被判无效（knownPaths 取值坏了）：${realReasonProblems.join('；')}`
-    );
-  }
-
-  for (const testCase of BUDGET_CASES) {
-    const report = evaluateAllowlistBudget({
-      entries: testCase.entries,
-      totalLines: testCase.totalLines,
-      budget: testCase.limit,
-    });
-    const problems = [...report.entryFailures, ...report.shareFailures];
-    if (testCase.wantFailure === null) {
-      if (problems.length > 0) {
-        failures.push(`[${testCase.name}] 期望通过，实际失败：${problems.join('；')}`);
-      }
-    } else if (!problems.some((problem) => problem.includes(testCase.wantFailure))) {
-      failures.push(
-        `[${testCase.name}] 期望失败信息包含「${testCase.wantFailure}」，实际：${problems.join('；') || '（无失败）'}`
-      );
-    }
-  }
-
-  for (const testCase of POLICY_CASES) {
-    const actual = readPolicyValue(SCOPES[testCase.scope], testCase.path);
-    const label = `${testCase.scope}.${testCase.path.join('.')}`;
-    if (!Number.isFinite(Number(actual)) || Number(actual) !== testCase.expected) {
-      failures.push(
-        `[政策] ${label} 期望 ${testCase.expected}，实际 ${JSON.stringify(actual)}：` +
-          '放宽覆盖率/白名单预算属于政策变更，必须同步文档口径与评审，不能只改一个数字'
-      );
-    }
-  }
-
-  for (const testCase of REASON_CASES) {
-    const problems = auditAllowlistReason({
-      reason: testCase.reason,
-      knownPaths: new Set(testCase.knownPaths),
-    });
-    if (testCase.wantFailure === null) {
-      if (problems.length > 0) {
-        failures.push(`[${testCase.name}] 期望通过，实际失败：${problems.join('；')}`);
-      }
-    } else if (!problems.some((problem) => problem.includes(testCase.wantFailure))) {
-      failures.push(
-        `[${testCase.name}] 期望失败信息包含「${testCase.wantFailure}」，实际：${problems.join('；') || '（无失败）'}`
-      );
-    }
-  }
-
-  if (failures.length > 0) {
-    console.error(`check-coverage-scope: self-test FAILED（${failures.length} 个 fixture 不符合预期）`);
-    for (const failure of failures) console.error(failure);
-    process.exit(1);
-  }
-  // 成功文案由 fixture 名字生成，而不是另写一句「六条失败路径」：后者在删掉某条 fixture 后
-  // 依然原样打印，等于用假话证明门禁完好（scripts/check-coverage-scope.test.ts 会逐条比对
-  // 数量与名字，删一条立刻红）。
-  const describeCases = (label, cases) =>
-    `${cases.length} 个${label} fixture（${cases.map((item) => item.name).join('；')}）`;
-  console.log(
-    `check-coverage-scope: self-test passed —— ${[
-      describeCases('报告', SELF_TEST_CASES),
-      describeCases('白名单预算', BUDGET_CASES),
-      describeCases('理由', REASON_CASES),
-      describeCases('阈值政策', POLICY_CASES),
-    ].join(' + ')} 全部符合预期`
-  );
+export {
+  NEWLINE,
+  SCOPES,
+  listTrackedSources,
+  listKnownPaths,
+  parseReport,
+  parseAggregate,
+  evaluateThresholds,
+  countSourceLines,
+  evaluateAllowlistBudget,
+  formatAllowlistBudget,
+  inspect,
+  describeFailures,
+  auditAllowlistReason,
 };
 
 // ---------------------------------------------------------------------------
 // 主流程
 // ---------------------------------------------------------------------------
 
-if (process.argv.includes('--self-test')) {
-  runSelfTest();
-  process.exit(0);
-}
+const main = () => {
+  const scopeName = readArg('scope', 'services');
+  const scope = SCOPES[scopeName];
+  if (!scope) {
+    console.error(
+      `check-coverage-scope: 未知 scope「${scopeName}」，可用值：${Object.keys(SCOPES).join(' | ')}`
+    );
+    process.exit(2);
+  }
 
-const scopeName = readArg('scope', 'services');
-const scope = SCOPES[scopeName];
-if (!scope) {
-  console.error(
-    `check-coverage-scope: 未知 scope「${scopeName}」，可用值：${Object.keys(SCOPES).join(' | ')}`
-  );
-  process.exit(2);
-}
+  const thresholds = {
+    minLines: Number(readArg('min-lines', scope.defaults.minLines)),
+    minBranches: Number(readArg('min-branches', scope.defaults.minBranches)),
+    minFunctions: Number(readArg('min-functions', scope.defaults.minFunctions)),
+  };
 
-const thresholds = {
-  minLines: Number(readArg('min-lines', scope.defaults.minLines)),
-  minBranches: Number(readArg('min-branches', scope.defaults.minBranches)),
-  minFunctions: Number(readArg('min-functions', scope.defaults.minFunctions)),
-};
+  const expected = scope.listFiles();
+  if (expected.length === 0) {
+    console.error('check-coverage-scope: git 没有列出任何源文件，检查命令是否在仓库根执行');
+    process.exit(2);
+  }
 
-const expected = scope.listFiles();
-if (expected.length === 0) {
-  console.error('check-coverage-scope: git 没有列出任何源文件，检查命令是否在仓库根执行');
-  process.exit(2);
-}
-
-// 白名单预算：条目数 + 被排除行数占比。两个上限都在真实树上判，和白名单本身一起
-// 构成「这块到底还有多少在门禁里」的答案。
-const allowlistBudgetReport = evaluateAllowlistBudget({
-  entries: expected
-    .filter((file) => scope.allowedUncovered.has(file))
-    .map((file) => ({ file, lines: countSourceLines(file) })),
-  totalLines: expected.reduce((sum, file) => sum + countSourceLines(file), 0),
-  budget: scope.allowlistBudget,
-});
-
-// 文档与 CI 注释里的「文件数 / 行数 / 白名单预算」必须能被机械比对，否则每轮都要靠人重算，
-// 而人重算的结果已经漂移过三次。`--metrics` 只做静态统计（不跑测试套件），供
-// scripts/docs-metrics.test.ts 把数字钉到 git 清单与源码行数上。
-if (process.argv.includes('--metrics')) {
-  const entries = expected.filter((file) => scope.allowedUncovered.has(file));
-  const totalLines = expected.reduce((sum, file) => sum + countSourceLines(file), 0);
-  const excludedLines = entries.reduce((sum, file) => sum + countSourceLines(file), 0);
-  console.log(
-    JSON.stringify({
-      scope: scopeName,
-      files: expected.length,
-      exceptions: entries.length,
-      reportedRows: expected.length - entries.length,
-      excludedLines,
-      totalLines,
-      sharePercent: Number(((excludedLines / totalLines) * 100).toFixed(2)),
-    })
-  );
-  process.exit(0);
-}
-
-/**
- * 跑一次覆盖率。`coverageExclude` 决定哪些范围外文件不进报告——这同时决定了
- * 「all files」汇总行的口径，所以门槛必须建立在排除后的报告上。
- * node:test 自己的阈值在这里一律置 0：门槛判定由下面的 evaluateThresholds 负责，
- * 否则它又会作用在混合分母上（组件掉到 51.8% 仍能过 60% 的老问题）。
- */
-const runSuite = (coverageExclude) =>
-  spawnSync(process.execPath, ['./scripts/run-node-tests.mjs', ...scope.suiteTargets], {
-    cwd: root,
-    encoding: 'utf8',
-    // 刻意不传 `--test-coverage-include`：它在 Node 22.12 的 CI 上会让子进程直接退出、
-    // 一行报告都留不下（本地 Node 24 才复现得了差异）。include 只是报告过滤器，不会把
-    // 未加载的文件补进分母；分母的完整性由下面的 git 清单对比保证。
-    env: {
-      ...process.env,
-      NODE_TEST_COVERAGE: '1',
-      NODE_TEST_COVERAGE_INCLUDE: '',
-      NODE_TEST_COVERAGE_EXCLUDE: coverageExclude.join(','),
-      NODE_TEST_COVERAGE_MIN_LINES: '0',
-      NODE_TEST_COVERAGE_MIN_BRANCHES: '0',
-      NODE_TEST_COVERAGE_MIN_FUNCTIONS: '0',
-    },
+  // 白名单预算：条目数 + 被排除行数占比。两个上限都在真实树上判，和白名单本身一起
+  // 构成「这块到底还有多少在门禁里」的答案。
+  const allowlistBudgetReport = evaluateAllowlistBudget({
+    entries: expected
+      .filter((file) => scope.allowedUncovered.has(file))
+      .map((file) => ({ file, lines: countSourceLines(file) })),
+    totalLines: expected.reduce((sum, file) => sum + countSourceLines(file), 0),
+    budget: scope.allowlistBudget,
   });
 
-const scopeRun = runSuite(scope.coverageExclude);
-const scopeOutput = `${scopeRun.stdout ?? ''}${NEWLINE}${scopeRun.stderr ?? ''}`;
-const rows = parseReport(scopeOutput);
-const aggregate = parseAggregate(scopeOutput);
-const trackedEverywhere = new Set(listTrackedSources(['.']));
-const untrackedFiles = new Set(
-  rows
-    .map((row) => row.name)
-    .filter((name) => !trackedEverywhere.has(name) && existsSync(path.join(root, name)))
-);
-const state = inspect({
-  expected,
-  rows,
-  allowedUncovered: scope.allowedUncovered,
-  untrackedFiles,
-});
+  /**
+   * 跑一次覆盖率。`coverageExclude` 决定哪些范围外文件不进报告——这同时决定了
+   * 「all files」汇总行的口径，所以门槛必须建立在排除后的报告上。
+   * node:test 自己的阈值在这里一律置 0：门槛判定由下面的 evaluateThresholds 负责，
+   * 否则它又会作用在混合分母上（组件掉到 51.8% 仍能过 60% 的老问题）。
+   */
+  const runSuite = (coverageExclude) =>
+    spawnSync(process.execPath, ['./scripts/run-node-tests.mjs', ...scope.suiteTargets], {
+      cwd: root,
+      encoding: 'utf8',
+      // 刻意不传 `--test-coverage-include`：它在 Node 22.12 的 CI 上会让子进程直接退出、
+      // 一行报告都留不下（本地 Node 24 才复现得了差异）。include 只是报告过滤器，不会把
+      // 未加载的文件补进分母；分母的完整性由下面的 git 清单对比保证。
+      env: {
+        ...process.env,
+        NODE_TEST_COVERAGE: '1',
+        NODE_TEST_COVERAGE_INCLUDE: '',
+        NODE_TEST_COVERAGE_EXCLUDE: coverageExclude.join(','),
+        NODE_TEST_COVERAGE_MIN_LINES: '0',
+        NODE_TEST_COVERAGE_MIN_BRANCHES: '0',
+        NODE_TEST_COVERAGE_MIN_FUNCTIONS: '0',
+      },
+    });
 
-// 子进程如果连一行报告都没产出，先说清楚这一点：否则会把「测试没跑起来」误报成
-// 「所有文件都没被加载」，上一版就因此在 CI 上给出过误导性的 108 文件全缺清单。
-if (state.rowCount === 0) {
-  console.error('check-coverage-scope: 覆盖率报告里没有任何文件行，测试进程很可能在产出报告前就退出了');
-  console.error(`  子进程退出码: ${scopeRun.status ?? 'null'}${scopeRun.signal ? `，信号: ${scopeRun.signal}` : ''}`);
-  if (scopeRun.stdout) process.stdout.write(scopeRun.stdout.slice(-6000));
-  if (scopeRun.stderr) process.stderr.write(scopeRun.stderr.slice(-6000));
-  process.exit(1);
-}
-
-console.log(
-  `check-coverage-scope[${scopeName}]: ${expected.length} 个生产源文件（${scope.title}），报告里出现 ${state.rowCount} 行` +
-    (state.allowedMissing.length > 0 ? `，已知例外 ${state.allowedMissing.length} 个` : '')
-);
-
-for (const file of state.allowedMissing) {
-  console.log(`  ~ ${file}（例外：${scope.allowedUncovered.get(file)}）`);
-}
-for (const file of state.untracked) {
-  console.log(`  ! ${file}（工作树新增、尚未被 git 跟踪：本次不参与判定，提交后自动进入分母）`);
-}
-
-console.log(
-  `check-coverage-scope[${scopeName}]: scope 内覆盖率 ${formatAggregate(aggregate)}（门槛 行 ${thresholds.minLines}% / 分支 ${thresholds.minBranches}% / 函数 ${thresholds.minFunctions}%）`
-);
-console.log(
-  `check-coverage-scope[${scopeName}]: ${formatAllowlistBudget(allowlistBudgetReport, scope.allowlistBudget)}`
-);
-
-// 混合口径只作为参考数字打印：它把范围外文件也算进分母，曾经让「组件 60%」变成
-// 混合分母的 60%。成功输出里同时给出两个数字，避免下一个人再被它误导。
-if (scope.coverageExclude.length > 0) {
-  const mixedRun = runSuite([]);
-  const mixedAggregate = parseAggregate(`${mixedRun.stdout ?? ''}${NEWLINE}${mixedRun.stderr ?? ''}`);
-  console.log(
-    mixedAggregate
-      ? `check-coverage-scope[${scopeName}]: 混合口径（含 ${scope.coverageExclude.join(' / ')} 里被顺带加载的文件）${formatAggregate(mixedAggregate)} —— 仅作参考，不参与判定`
-      : `check-coverage-scope[${scopeName}]: 混合口径报告没有产出汇总行，跳过这行参考数字`
+  const scopeRun = runSuite(scope.coverageExclude);
+  const scopeOutput = `${scopeRun.stdout ?? ''}${NEWLINE}${scopeRun.stderr ?? ''}`;
+  const rows = parseReport(scopeOutput);
+  const aggregate = parseAggregate(scopeOutput);
+  const trackedEverywhere = new Set(listTrackedSources(['.']));
+  const untrackedFiles = new Set(
+    rows
+      .map((row) => row.name)
+      .filter((name) => !trackedEverywhere.has(name) && existsSync(path.join(root, name)))
   );
-}
+  const state = inspect({
+    expected,
+    rows,
+    allowedUncovered: scope.allowedUncovered,
+    untrackedFiles,
+  });
 
-const failures = [
-  ...describeFailures(state),
-  ...allowlistBudgetReport.entryFailures,
-  ...allowlistBudgetReport.shareFailures,
-  ...evaluateThresholds({ aggregate, thresholds }),
-];
-if (failures.length > 0) {
-  for (const failure of failures) console.error(`check-coverage-scope: ${failure}`);
-}
+  // 子进程如果连一行报告都没产出，先说清楚这一点：否则会把「测试没跑起来」误报成
+  // 「所有文件都没被加载」，上一版就因此在 CI 上给出过误导性的 108 文件全缺清单。
+  if (state.rowCount === 0) {
+    console.error('check-coverage-scope: 覆盖率报告里没有任何文件行，测试进程很可能在产出报告前就退出了');
+    console.error(
+      `  子进程退出码: ${scopeRun.status ?? 'null'}${scopeRun.signal ? `，信号: ${scopeRun.signal}` : ''}`
+    );
+    if (scopeRun.stdout) process.stdout.write(scopeRun.stdout.slice(-6000));
+    if (scopeRun.stderr) process.stderr.write(scopeRun.stderr.slice(-6000));
+    process.exit(1);
+  }
 
-// 阈值已经由 evaluateThresholds 判定，这里剩下的非零退出码只可能来自测试失败。
-const testFailure = scopeRun.status !== 0;
-if (testFailure && failures.length === 0) {
-  console.error(`check-coverage-scope: 覆盖率运行时测试进程失败（退出码 ${scopeRun.status ?? 'null'}）`);
-  if (scopeRun.stdout) process.stdout.write(scopeRun.stdout.slice(-4000));
-  if (scopeRun.stderr) process.stderr.write(scopeRun.stderr.slice(-4000));
-}
+  console.log(
+    `check-coverage-scope[${scopeName}]: ${expected.length} 个生产源文件（${scope.title}），报告里出现 ${state.rowCount} 行` +
+      (state.allowedMissing.length > 0 ? `，已知例外 ${state.allowedMissing.length} 个` : '')
+  );
 
-if (failures.length > 0 || testFailure) process.exit(1);
-console.log(
-  `check-coverage-scope[${scopeName}]: OK —— 分母只含本 scope 的源文件（0% 的也已排查），门槛按 scope 汇总行判定通过`
-);
+  for (const file of state.allowedMissing) {
+    console.log(`  ~ ${file}（例外：${scope.allowedUncovered.get(file)}）`);
+  }
+  for (const file of state.untracked) {
+    console.log(`  ! ${file}（工作树新增、尚未被 git 跟踪：本次不参与判定，提交后自动进入分母）`);
+  }
+
+  console.log(
+    `check-coverage-scope[${scopeName}]: scope 内覆盖率 ${formatAggregate(aggregate)}（门槛 行 ${thresholds.minLines}% / 分支 ${thresholds.minBranches}% / 函数 ${thresholds.minFunctions}%）`
+  );
+  console.log(
+    `check-coverage-scope[${scopeName}]: ${formatAllowlistBudget(allowlistBudgetReport, scope.allowlistBudget)}`
+  );
+
+  // 混合口径只作为参考数字打印：它把范围外文件也算进分母，曾经让「组件 60%」变成
+  // 混合分母的 60%。成功输出里同时给出两个数字，避免下一个人再被它误导。
+  if (scope.coverageExclude.length > 0) {
+    const mixedRun = runSuite([]);
+    const mixedAggregate = parseAggregate(`${mixedRun.stdout ?? ''}${NEWLINE}${mixedRun.stderr ?? ''}`);
+    console.log(
+      mixedAggregate
+        ? `check-coverage-scope[${scopeName}]: 混合口径（含 ${scope.coverageExclude.join(' / ')} 里被顺带加载的文件）${formatAggregate(mixedAggregate)} —— 仅作参考，不参与判定`
+        : `check-coverage-scope[${scopeName}]: 混合口径报告没有产出汇总行，跳过这行参考数字`
+    );
+  }
+
+  const failures = [
+    ...describeFailures(state),
+    ...allowlistBudgetReport.entryFailures,
+    ...allowlistBudgetReport.shareFailures,
+    ...evaluateThresholds({ aggregate, thresholds }),
+  ];
+  if (failures.length > 0) {
+    for (const failure of failures) console.error(`check-coverage-scope: ${failure}`);
+  }
+
+  // 阈值已经由 evaluateThresholds 判定，这里剩下的非零退出码只可能来自测试失败。
+  const testFailure = scopeRun.status !== 0;
+  if (testFailure && failures.length === 0) {
+    console.error(`check-coverage-scope: 覆盖率运行时测试进程失败（退出码 ${scopeRun.status ?? 'null'}）`);
+    if (scopeRun.stdout) process.stdout.write(scopeRun.stdout.slice(-4000));
+    if (scopeRun.stderr) process.stderr.write(scopeRun.stderr.slice(-4000));
+  }
+
+  if (failures.length > 0 || testFailure) process.exit(1);
+  console.log(
+    `check-coverage-scope[${scopeName}]: OK —— 分母只含本 scope 的源文件（0% 的也已排查），门槛按 scope 汇总行判定通过`
+  );
+};
+
+const isDirectRun =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  main();
+}

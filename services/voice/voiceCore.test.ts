@@ -3,7 +3,6 @@ import test from 'node:test';
 import {
   VOICE_VOLUME_DEFAULT,
   clampVolume,
-  canJoinVoice,
   describeMicrophoneError,
   describeVoiceStatus,
   volumeToGain,
@@ -22,12 +21,6 @@ test('volumeToGain 把百分比音量换成 0–2 增益', () => {
   assert.equal(volumeToGain(0), 0);
   assert.equal(volumeToGain(100), 1);
   assert.equal(volumeToGain(200), 2);
-});
-
-test('canJoinVoice 需要连接且尚未加入', () => {
-  assert.equal(canJoinVoice(false, false), false);
-  assert.equal(canJoinVoice(true, true), false);
-  assert.equal(canJoinVoice(true, false), true);
 });
 
 test('describeVoiceStatus 区分未加入、静音与通话中', () => {

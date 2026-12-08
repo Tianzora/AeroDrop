@@ -7,10 +7,13 @@
 | 组件 | 文件 | 职责 |
 | --- | --- | --- |
 | App shell | `App.tsx` | 画布、Header、模式切换、3D 翻面、互动浮层 |
+| AppModeNav | `components/AppModeNav.tsx` + `components/vendor/GooeyNav.tsx` | 顶部三模式液体导航（发送 / 接收 / 屏幕共享） |
 | Sender | `components/Sender.tsx` → `components/sender/SenderUI.tsx` | 选择文件、配置、口令、设备与传输 |
 | Receiver | `components/Receiver.tsx` → `components/receiver/ReceiverUI.tsx` | 输入口令、等待、接收与保存 |
-| ScreenShare | `components/ScreenShare.tsx` → `components/screen-share/ScreenShareUI.tsx` | 共享舞台、链接、观众、错误 |
+| ScreenShare | `components/ScreenShare.tsx` → `components/screen-share/ScreenShareUI.tsx`（拆分 `ShareStagePrimitives.tsx` / `ViewerStageView.tsx` / `SharerStageView.tsx`） | 共享舞台、实时链接、观众与房主视图、错误终态 |
+| InteractionDrawer | `components/screen-share/InteractionDrawer.tsx` | 移动端底部互动抽屉（承载 ChatPanel） |
 | ChatPanel | `components/screen-share/ChatPanel.tsx` | 聊天 / 语音两个标签页 |
+| WakeSlider | `components/screen-share/WakeSlider.tsx` + `WakeSlider.css` | 语音成员音量滑块 |
 | ConfirmDialog | `components/screen-share/ConfirmDialog.tsx` | 破坏性操作的确认对话框 |
 | TransferProgress | `components/TransferProgress.tsx` | 进度卡与进度条 |
 | CodeSlots | `components/CodeSlots.tsx` + `codeSlotsStyles.ts` | 6 位口令展示与校验动画 |
@@ -29,12 +32,11 @@
 - **尺寸**：高 56 / 64；内容 `max-w-5xl`，左右 16 / 24 / 32；白底，下边框 `slate-200`。
 - **规则**：品牌块是唯一使用实心主色的非操作元素；提示胶囊只在存在中继/风险时出现，不常驻。
 
-### 2.2 ModeSwitcher
+### 2.2 AppModeNav（ModeSwitcher）
 
-- **结构**：白底胶囊容器（`p-1.5`、`rounded-full`、`shadow-card`），3 等分网格；激活指示器为 `brand-600` 圆角块，使用 `motion-move` 平移。
-- **尺寸**：宽 ≤576；标签 14px / 600；激活白字，未激活 `slate-500`。
-- **交互**：点击或左右滑动切换；3D 翻面（离开 120ms、到达 170ms、边缘缩放 0.985）。传输/连接进行中禁止侧滑切走，点击切换需先确认或禁用。
-- **可访问性**：容器 `role="tablist"`，按钮 `role="tab"` + `aria-selected`；键盘左右方向键可切换。
+- **结构**：`AppModeNav.tsx` 包装 `vendor/GooeyNav.tsx`，提供发送 / 接收 / 屏幕共享三项液体动效导航；订阅 `prefers-reduced-motion` 实时变化，开启减少动效时取消 rAF 并直接落终态。
+- **交互**：点击或左右滑动切换；面板区执行 3D 翻面（离开 120ms、到达 170ms、边缘缩放 0.985）。传输/连接进行中禁止侧滑切走，点击切换需先确认或禁用。
+- **可访问性**：容器 `<nav aria-label="主导航">`，激活项使用 `aria-current="page"`。
 
 ### 2.3 PanelCard
 
@@ -180,14 +182,16 @@
 - 聊天区 `space-y-3`、内边距 16 / 12；空态 56px `brand-50` 圆 +「还没有消息」/「聊天尚未连接」。
 - 消息头像 28px（我方 `brand-600`，对方 `slate-100`）；meta 11px `slate-500`；气泡 13px / 1.55、内边距 14 / 10；我方 `brand-600` 白字、右下小圆角；对方 `#f1f5f9` + `slate-800`、左下小圆角；最大宽 85%。
 - 输入区上边框、内边距 12；胶囊底 `#f6f8fb`、聚焦变白 + `brand-300` 边 + 3px `brand-50` ring；发送按钮 36px 圆，禁用 `slate-300`。
-- 语音标签：成员行头像 36px、名字 13.5px 粗体、状态 11.5px，发言中显示绿色波形。
+- 语音标签：成员行头像 36px、名字 13.5px 粗体、状态 11.5px，发言中显示绿色波形，音量调节使用 `WakeSlider`。
+- 标签可访问性：使用 `useId` 配对 `id` / `aria-controls`、roving `tabIndex` 与 `ArrowLeft`/`ArrowRight`/`Home`/`End` 键盘导航。
+- 响应式承载：桌面宽屏浮于右侧，移动端改由 `InteractionDrawer` 底部抽屉呈现（支持下拉手势关闭与焦点圈闭）。
 
 ### 6.7 ConfirmDialog
 
 - 手写 WAI-ARIA Dialog：`role="dialog"`、`aria-modal`、标题/说明关联；焦点循环、Esc 关闭、遮罩点击关闭、关闭后焦点还原。
 - 结构：标题 16px、说明 14px `slate-500`、右侧或底部「取消」+ 破坏性确认；确认按钮红色，默认焦点在取消。
 - 使用 Motion 做 160–200ms 的透明度/缩放；`prefers-reduced-motion` 时直接显示。
-- 现用于共享结束/离开确认（`ScreenShareUI.tsx:1483`、`1497`）。
+- 现用于 `ScreenShareUI.tsx` 中的「结束房间」与「离开房间」确认。
 
 ## 7. 反馈组件
 
@@ -199,7 +203,7 @@
 
 ### 7.2 Toast
 
-- 使用 sonner；圆角 12；浅色白底、`#e2e8f0` 边、`#0f172a` 字；深色 `#161e29 / #253040 / #e7ecf2`（保留）。
+- 使用 sonner；圆角 12；浅色白底、`#e2e8f0` 边、`#0f172a` 字。
 - 只用于「已复制」「已保存」等瞬时确认；错误若需要用户处理，必须同时出现在页面内，不能只靠 toast。
 
 ### 7.3 空态 / 错误 / 加载

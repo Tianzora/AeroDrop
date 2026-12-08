@@ -27,12 +27,3 @@ export const describeViewerCapacity = (
   const max = normalizeViewerLimit(maxViewers, SCREEN_SHARE_LIMITS.MAX_VIEWERS);
   return { max, recommended: resolveRecommendedViewerCount(max) };
 };
-
-/** 超过建议人数时提示「画质可能下降」，但不要拒绝——拒绝由硬上限负责。 */
-export const shouldWarnViewerCapacity = (
-  viewerCount: number,
-  recommendedViewers: number,
-): boolean => {
-  if (!Number.isFinite(viewerCount) || !Number.isFinite(recommendedViewers)) return false;
-  return viewerCount > Math.max(1, Math.floor(recommendedViewers));
-};

@@ -266,6 +266,19 @@ declare global {
     fullPath?: string;
   }
 
+  interface RTCRtpEncodingParameters {
+    priority?: 'very-low' | 'low' | 'medium' | 'high';
+    networkPriority?: 'very-low' | 'low' | 'medium' | 'high';
+  }
+
+  interface RTCRtpSendParameters {
+    degradationPreference?: 'maintain-framerate' | 'maintain-resolution' | 'balanced';
+  }
+
+  interface RTCRtpReceiver {
+    playoutDelayHint?: number | null;
+  }
+
   interface Window {
     showSaveFilePicker?: (options?: SaveFilePickerOptions) => Promise<FileSystemFileHandle>;
     showDirectoryPicker?: (options?: DirectoryPickerOptions) => Promise<FileSystemDirectoryHandle>;

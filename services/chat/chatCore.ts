@@ -36,7 +36,7 @@ export function measureChatMessageBytes(message: ChatMessage): number {
 }
 
 /** 生成难以碰撞的消息 id；优先用 crypto.randomUUID，缺失时退化为时间戳+随机串。 */
-export function createChatMessageId(): string {
+function createChatMessageId(): string {
   const cryptoObj = (globalThis as { crypto?: Crypto }).crypto;
   if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {
     return cryptoObj.randomUUID();
@@ -116,7 +116,7 @@ export class SlidingWindowRateLimiter {
  * 只存在内存中——刷新页面即清空；晚加入者的历史由房主通过 room DataChannel
  * 发送一次快照补齐（见 chatHistorySync），不做服务端持久化。
  */
-export class ChatHistory {
+class ChatHistory {
   private readonly capacity: number;
   private readonly messages: ChatMessage[] = [];
   private readonly seen = new Set<string>();

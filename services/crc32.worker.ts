@@ -47,7 +47,7 @@ workerScope.onmessage = (event: MessageEvent<Crc32WorkerRequest>) => {
   } catch (err) {
     const response: Crc32WorkerResponse = {
       type: 'error',
-      requestId: (msg as any)?.requestId,
+      requestId: msg && 'requestId' in msg ? msg.requestId : undefined,
       message: err instanceof Error ? err.message : 'CRC32 worker failed',
     };
     workerScope.postMessage(response);

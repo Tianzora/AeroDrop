@@ -8,7 +8,6 @@ import {
   SESSION_SECRET_BYTES,
   buildNextSessionProofHistory,
   createSessionProof,
-  createSessionSecretHash,
   hashSessionProof,
   isValidSessionProof,
   isValidSessionSecretHash,
@@ -76,17 +75,6 @@ test('replacement needs the same secret as the existing session', () => {
     shouldAcceptSessionReplacement({ existingSecretHash: HASH_A, incomingSecretHash: HASH_A.slice(1) }),
     'reject'
   );
-});
-
-test('createSessionSecretHash returns a fresh lowercase sha256 digest', async () => {
-  const first = await createSessionSecretHash();
-  const second = await createSessionSecretHash();
-
-  assert.match(first, /^[0-9a-f]{64}$/);
-  assert.equal(isValidSessionSecretHash(first), true);
-  assert.notEqual(first, second);
-  // 摘要长度由 SHA-256 决定，和随机字节数解耦；改字节数不该悄悄改变格式。
-  assert.equal(SESSION_SECRET_BYTES * 8, 256);
 });
 
 test('session proofs are 64 hex chars and rotate per issue', () => {

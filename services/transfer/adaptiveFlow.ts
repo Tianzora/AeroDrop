@@ -23,7 +23,7 @@ export type AdaptiveFlowProfile = {
   metrics: ConnectionMetrics;
 };
 
-export const getBaseFlowByRoute = (route: ConnectionRoute) => {
+const getBaseFlowByRoute = (route: ConnectionRoute) => {
   if (route.isLan) {
     return {
       chunkSize: TRANSFER_CONFIG.CHUNK_SIZE_LAN,
@@ -49,7 +49,6 @@ export const getBaseFlowByRoute = (route: ConnectionRoute) => {
 
 export const deriveAdaptiveFlow = (
   route: ConnectionRoute,
-  _metrics: ConnectionMetrics,
   maxMessageSize?: number | null,
 ) => {
   const base = getBaseFlowByRoute(route);

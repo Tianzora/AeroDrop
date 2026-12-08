@@ -1,7 +1,7 @@
 import { VOICE_CONFIG } from '../../constants/voice';
 
-export const VOICE_VOLUME_MIN = 0;
-export const VOICE_VOLUME_MAX = VOICE_CONFIG.MAX_VOLUME;
+const VOICE_VOLUME_MIN = 0;
+const VOICE_VOLUME_MAX = VOICE_CONFIG.MAX_VOLUME;
 export const VOICE_VOLUME_DEFAULT = VOICE_CONFIG.DEFAULT_VOLUME;
 
 /** 把任意输入收敛到 0–200 的整数音量（百分比）。 */
@@ -13,11 +13,6 @@ export function clampVolume(value: number): number {
 /** 百分比音量转 HTMLAudioElement.volume 的 0–2 增益。 */
 export function volumeToGain(volume: number): number {
   return clampVolume(volume) / 100;
-}
-
-/** 只有房间里已挂上连接、且本人尚未加入语音时才允许加入。 */
-export function canJoinVoice(hasRoomConnection: boolean, joined: boolean): boolean {
-  return hasRoomConnection && !joined;
 }
 
 export interface VoiceStatusInput {

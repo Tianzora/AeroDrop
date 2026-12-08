@@ -6,7 +6,7 @@ type FlowControlConfig = {
   lowWaterMark: number;
 };
 
-export const DEFAULT_SAFE_DATA_CHANNEL_MESSAGE_SIZE = 64 * 1024;
+const DEFAULT_SAFE_DATA_CHANNEL_MESSAGE_SIZE = 64 * 1024;
 
 const BUFFER_DRAIN_TIMEOUT_MS = 30_000;
 const BUFFER_DRAIN_MAX_TIMEOUT_MS = 90_000;

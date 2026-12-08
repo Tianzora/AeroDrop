@@ -608,7 +608,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
             encoding.scaleResolutionDownBy = idx === 0 ? 1 : idx === 1 ? 1.5 : 2.5;
           }
           if ('priority' in encoding) {
-            (encoding as any).priority = idx === 0 ? 'high' : level === 'low' ? 'low' : 'medium';
+            encoding.priority = idx === 0 ? 'high' : level === 'low' ? 'low' : 'medium';
           }
         });
       } else {
@@ -617,15 +617,15 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
         params.encodings[0].scaleResolutionDownBy = qualityCaptureConstraints[level].scaleResolutionDownBy;
 
         if ('networkPriority' in params.encodings[0]) {
-          (params.encodings[0] as any).networkPriority = level === 'high' ? 'high' : level === 'medium' ? 'medium' : 'low';
+          params.encodings[0].networkPriority = level === 'high' ? 'high' : level === 'medium' ? 'medium' : 'low';
         }
         if ('priority' in params.encodings[0]) {
-          (params.encodings[0] as any).priority = level === 'high' ? 'high' : level === 'medium' ? 'medium' : 'low';
+          params.encodings[0].priority = level === 'high' ? 'high' : level === 'medium' ? 'medium' : 'low';
         }
       }
 
       // 共享场景优先可读性：在带宽波动时尽量保分辨率而不是先降清晰度
-      (params as any).degradationPreference = level === 'low' ? 'balanced' : 'maintain-resolution';
+      params.degradationPreference = level === 'low' ? 'balanced' : 'maintain-resolution';
 
       try {
         await videoSender.setParameters(params);
@@ -2267,15 +2267,15 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
         // Keep receiver playout delay near real-time when the browser exposes
         // RTCRtpReceiver.playoutDelayHint on the active peer connections.
         if (
-          typeof (window as any).RTCRtpReceiver !== 'undefined' &&
-          'playoutDelayHint' in (window as any).RTCRtpReceiver.prototype &&
+          typeof globalThis.RTCRtpReceiver !== 'undefined' &&
+          'playoutDelayHint' in globalThis.RTCRtpReceiver.prototype &&
           peerRef.current
         ) {
-          Object.values(peerRef.current.connections).forEach((conns: any) => {
-            conns.forEach((conn: any) => {
+          Object.values(peerRef.current.connections).forEach((conns) => {
+            conns.forEach((conn) => {
               if (conn.peerConnection) {
                 const receivers = conn.peerConnection.getReceivers();
-                receivers.forEach((receiver: any) => {
+                receivers.forEach((receiver) => {
                   if (receiver.track?.kind === 'video' && 'playoutDelayHint' in receiver) {
                     receiver.playoutDelayHint = 0;
                     logDebug('log', 'Set playoutDelayHint to 0 for real-time latency');
@@ -2796,7 +2796,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
   const prepareCapturedStream = useCallback(async (stream: MediaStream) => {
     const videoTrack = stream.getVideoTracks()[0];
     if (videoTrack && 'contentHint' in videoTrack) {
-      (videoTrack as any).contentHint = 'detail';
+      videoTrack.contentHint = 'detail';
     }
     await applyLocalTrackConstraints(stream, qualityLevelRef.current);
     return stream;

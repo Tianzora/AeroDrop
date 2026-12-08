@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useDragControls, useReducedMotion, type Variants } from 'motion/react';
 
 /** 窄屏抽屉的断点：与 Tailwind 的 sm（640）一致，<640 用底部抽屉。 */
-export const MOBILE_DRAWER_MAX_WIDTH = 639;
+const MOBILE_DRAWER_MAX_WIDTH = 639;
 const MOBILE_DRAWER_QUERY = `(max-width: ${MOBILE_DRAWER_MAX_WIDTH}px)`;
 
 /**
@@ -41,11 +41,11 @@ export const useIsMobileInteractionViewport = (): boolean =>
   useSyncExternalStore(subscribeMobileViewport, getMobileViewportSnapshot, () => false);
 
 /** 抽屉默认占视口 70%，键盘（visualViewport 收缩）时再收紧，输入框不被遮住。 */
-export const DRAWER_HEIGHT_RATIO = 0.7;
+const DRAWER_HEIGHT_RATIO = 0.7;
 const DRAWER_VIEWPORT_GAP = 8;
 const DRAWER_MIN_HEIGHT = 240;
 /** 下拉超过自身高度 25% 或甩速 >600 即关闭。 */
-export const DRAWER_DISMISS_RATIO = 0.25;
+const DRAWER_DISMISS_RATIO = 0.25;
 export const DRAWER_DISMISS_VELOCITY = 600;
 
 export interface DrawerMetrics {
@@ -83,7 +83,7 @@ const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** 音量浮层 portal 到 body，不在抽屉容器里；用这个稳定属性定位它。 */
-export const VOLUME_PORTAL_SELECTOR = '[data-volume-portal]';
+const VOLUME_PORTAL_SELECTOR = '[data-volume-portal]';
 const VOLUME_TRIGGER_LABEL = '音量设置';
 
 const isVolumeTrigger = (node: HTMLElement): boolean =>

@@ -297,8 +297,8 @@ const readSourceAsBlob = async (source: Awaited<ReturnType<ArchiveExportSource['
 export const createReceivePersistenceAdapter = (
   options: ReceivePersistenceAdapterOptions
 ): ReceivePersistenceAdapter => {
-  const doc = options.documentRef ?? document;
-  const win = options.windowRef ?? window;
+  const getDoc = (): Document => options.documentRef ?? document;
+  const getWin = (): Window & typeof globalThis => options.windowRef ?? window;
   const urlApi = options.urlRef ?? URL;
   let archiveExportSession: ArchiveExportSession | null = null;
 
@@ -374,7 +374,7 @@ export const createReceivePersistenceAdapter = (
       const current = await buildCurrentFileBlob();
       if (!current) return false;
 
-      triggerBrowserDownload(doc, win, urlApi, current.blob, current.finalName, options.isIOS, options.isSafari);
+      triggerBrowserDownload(getDoc(), getWin(), urlApi, current.blob, current.finalName, options.isIOS, options.isSafari);
     } catch (error) {
       console.error('Save failed:', error);
       options.failTransferPersistence('浏览器保存失败，请检查下载权限后重试');
@@ -460,8 +460,8 @@ export const createReceivePersistenceAdapter = (
       });
 
       triggerBrowserDownload(
-        doc,
-        win,
+        getDoc(),
+        getWin(),
         urlApi,
         archive.archive,
         archive.archiveName,
@@ -488,7 +488,7 @@ export const createReceivePersistenceAdapter = (
 
     const [onlyEntry] = entries;
     if (onlyEntry && entries.length === 1) {
-      triggerBrowserDownload(doc, win, urlApi, onlyEntry.blob, onlyEntry.fileName, options.isIOS, options.isSafari);
+      triggerBrowserDownload(getDoc(), getWin(), urlApi, onlyEntry.blob, onlyEntry.fileName, options.isIOS, options.isSafari);
       options.clearArchiveEntries?.();
       return true;
     }
@@ -496,7 +496,7 @@ export const createReceivePersistenceAdapter = (
     // 多文件时在同一次用户手势里连点多个 <a download> 只会放行第一个，
     // 其余被浏览器静默拦截、而暂存 blob 又被清空 = 文件丢失。统一进手动保存列表让用户逐个点。
     for (const entry of entries) {
-      queuePreparedFileForManualSave(doc, win, urlApi, entry.blob, entry.fileName);
+      queuePreparedFileForManualSave(getDoc(), getWin(), urlApi, entry.blob, entry.fileName);
     }
 
     options.clearArchiveEntries?.();
@@ -530,8 +530,8 @@ export const createReceivePersistenceAdapter = (
     try {
       const archive = await exportArchive(request);
       triggerBrowserDownload(
-        doc,
-        win,
+        getDoc(),
+        getWin(),
         urlApi,
         archive.archive,
         archive.archiveName,
@@ -550,8 +550,8 @@ export const createReceivePersistenceAdapter = (
       for (const file of request.files) {
         const blob = await readSourceAsBlob(await file.open());
         triggerBrowserDownload(
-          doc,
-          win,
+          getDoc(),
+          getWin(),
           urlApi,
           blob,
           getFallbackDownloadName(file.relativePath, file.downloadName),

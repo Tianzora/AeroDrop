@@ -278,7 +278,7 @@ const createHub = async (overrides: {
     sockets.push(restoredSocket.socket);
   }
 
-  const { SignalingHub } = await import('../../src/worker.ts');
+  const { SignalingHub } = await import('../../src/signalingHub.ts');
   const hub = new SignalingHub(ctx as never, env as never);
 
   /** 等所有 waitUntil 尾巴跑完（跨片投递链、槽位释放/续期）。 */

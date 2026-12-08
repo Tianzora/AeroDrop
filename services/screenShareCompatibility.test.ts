@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {
   getPreferredScreenShareCodecOrder,
   getScreenShareBrowserProfile,
-  shouldEnableLayeredScreenShareEncoding,
 } from './screenShareCompatibility.ts';
 
 test('prefers H264-first compatibility mode for iPhone Safari viewers', () => {
@@ -18,7 +17,6 @@ test('prefers H264-first compatibility mode for iPhone Safari viewers', () => {
   assert.equal(profile.isIOSLike, true);
   assert.equal(profile.isWebKitLike, true);
   assert.equal(profile.isSafariLike, true);
-  assert.equal(shouldEnableLayeredScreenShareEncoding(profile), false);
   assert.deepEqual(getPreferredScreenShareCodecOrder(profile), [
     'video/H264',
     'video/VP8',
@@ -38,11 +36,10 @@ test('treats Chrome on iOS as WebKit compatibility mode', () => {
   assert.equal(profile.isIOSLike, true);
   assert.equal(profile.isWebKitLike, true);
   assert.equal(profile.isSafariLike, false);
-  assert.equal(shouldEnableLayeredScreenShareEncoding(profile), false);
   assert.equal(getPreferredScreenShareCodecOrder(profile)[0], 'video/H264');
 });
 
-test('keeps advanced codec order and layered encoding on desktop Chrome', () => {
+test('keeps advanced codec order on desktop Chrome', () => {
   const profile = getScreenShareBrowserProfile({
     userAgent:
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36',
@@ -53,7 +50,6 @@ test('keeps advanced codec order and layered encoding on desktop Chrome', () => 
   assert.equal(profile.isIOSLike, false);
   assert.equal(profile.isWebKitLike, false);
   assert.equal(profile.isSafariLike, false);
-  assert.equal(shouldEnableLayeredScreenShareEncoding(profile), true);
   assert.deepEqual(getPreferredScreenShareCodecOrder(profile), [
     'video/AV1',
     'video/VP9',

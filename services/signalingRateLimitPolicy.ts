@@ -141,7 +141,7 @@ export const createSignalingSessionLimiter = (
 };
 
 // Fixed-window budget for inbound frames on a single signaling socket.
-export const SIGNALING_MESSAGE_WINDOW_MS = 10 * 1000;
+const SIGNALING_MESSAGE_WINDOW_MS = 10 * 1000;
 export const MAX_SIGNALING_MESSAGES_PER_WINDOW = 240;
 export const MAX_SIGNALING_MESSAGE_LENGTH = 64 * 1024;
 

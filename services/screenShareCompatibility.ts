@@ -46,7 +46,3 @@ export const getPreferredScreenShareCodecOrder = (
 
   return ['video/AV1', 'video/VP9', 'video/H264', 'video/VP8'];
 };
-
-export const shouldEnableLayeredScreenShareEncoding = (
-  profile: ScreenShareBrowserProfile,
-): boolean => !profile.prefersCompatibilityCodecs;

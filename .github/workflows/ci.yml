@@ -2,13 +2,12 @@ name: CI
 
 on:
   push:
-    # 纯文档改动不跑构建/浏览器套件；PR 仍然全量跑（required checks 不能被路径过滤）。
+    # 纯文档改动跳过 push 构建；PR 仍全量跑以保证 required checks。
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
   pull_request:
 
-# 同一分支/PR 的新提交取消上一轮构建，避免排队烧分钟数。
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -34,37 +33,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # `vite build` 不做类型检查，typecheck 必须显式跑在 build 之前。
       - name: Typecheck
         run: npm run typecheck
 
-      # services 套件不在这里跑：下面的 coverage gate 会带着覆盖率再跑一遍，重复跑只是
-      # 把同一批测试烧两次时钟。components / scripts 与覆盖率无关，留在 verify 里。
+      # services 套件由下方的 coverage gate 执行，避免重复跑一遍。
       - name: Unit tests (components)
         run: npm run test:components
 
       - name: Unit tests (scripts)
         run: npm run test:scripts
 
-      # 覆盖率门槛用 node:test 内置能力，不引入依赖；阈值与白名单都在 scripts/check-coverage-scope.mjs。
-      # 这一步做三件事：跑一遍 services/src 的覆盖率报告、用 git 清单要求每个生产源文件都出现在
-      # 报告里（可以 0%，但不能消失）、拒绝「进了分母但 line 覆盖率 0%」的文件。
-      # 刻意不使用 `--test-coverage-include`：它在 Node 22.12 上会让测试进程一行报告都不产出。
-      # 无法在 Node 宿主里加载的少数文件登记在该脚本的 allowlist 里，并写明理由。
+      # 覆盖率分母、阈值与白名单预算统一定义在 scripts/check-coverage-scope.mjs。
       - name: Unit test coverage gate (services + src)
         run: node ./scripts/check-coverage-scope.mjs --scope=services
-
 
       - name: Build
         run: npm run build
 
-  # 组件覆盖率门禁单独一个 job：它有自己的阈值、自己的白名单预算（见下方注释），而且
-  # 现在实测 22.91% ≤ 25% 上限，是绿的 —— 但余量（约 307 行）只够再挪一个中等文件进白名单，
-  # 而且先撞上的是「≤1 条」的条目上限。
-  # 为什么不放在 verify 里：verify 是 e2e / e2e-product 的前置（`needs: verify`）。这个
-  # job 的红绿取决于白名单预算，一旦有人再往白名单里塞文件（或把上限改小）它就是红的；
-  # 把它塞进 verify 会连带让浏览器用例（含 22 条屏幕共享）整批跳过，那正好抵消了把
-  # screenshare E2E 接进 CI 的意义。独立 job 的好处是：红灯一眼看得到，其余 job 照常跑。
+  # 独立 job：红灯一眼可见，且不阻塞 e2e / e2e-product 反馈。
   coverage-components:
     name: 'coverage gate (components, allowlist budget)'
     runs-on: ubuntu-latest
@@ -82,34 +68,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # 组件 scope 有自己的一套阈值，且**只按组件自己的行判定**：范围外的
-      # services/constants/types/src 由 coverageExclude 挡在报告之外，再用 all files 汇总行
-      # 判门槛。成功时会把 scope 口径与混合口径两个数字都打出来便于对照（旧写法拿混合口径
-      # 判 60% 行门槛，组件实际跌到 51.8% 也能过）。
-      # 分母由 git 清单对比保证：components/ 下 20 个生产文件里只剩 Receiver（streamsaver
-      # 在模块顶层读 document，Node import 即抛）一个登记为白名单并写明理由与替代覆盖方式；
-      # ScreenShare 与 Sender 已由 components/ScreenShare.test.tsx、components/Sender.test.tsx
-      # 的 SSR 渲染拉进分母（ScreenShare 3496 行、Sender 1670 行），状态机更深的路径仍由
-      # e2e 覆盖。AppModeNav 与 vendor/GooeyNav 由 components/AppModeNav.test.tsx 的静态渲染
-      # 拉进分母（GooeyNav 的 WebGL 动效仍由 e2e/视觉验收覆盖）；ErrorBoundary 与
-      # PWAInstallPrompt 由 scripts/component-import-smoke.test.ts 拉进分母。
-      # 白名单还有机械预算：≤1 条、被排除行数 ≤ 本 scope 总行数的 25%。当前实测
-      # 3367/14697 行 = 22.91%，现在实测 22.91% ≤ 25% 上限（余量约 307 行），所以这一步现在是绿的；
-      # 但白名单把 Receiver 3367 行整块挪出分母后，「组件门槛」仍只覆盖约 77% 的组件代码 ——
-      # 上限存在的意义是「再挪一个中等文件进来就红」，而不是给现状背书。负对照：把
-      # maxExcludedLineShare 临时改 0.2 → 这一步 exit 1；往白名单里加第 2 条 → 条目上限先红。
-      # 解除方式是（按代价从低到高）把 Receiver 依赖的 streamsaver 换成可在 Node 加载的实现，
-      # 或补真正的组件测试；提高上限解决不了这个问题。
       - name: Component coverage gate
         run: node ./scripts/check-coverage-scope.mjs --scope=components
 
   e2e:
     name: e2e (chromium)
-    # verify 绿了再花一个 runner 跑浏览器用例：单测/typecheck 挂的时候没必要再烧
-    # 20 分钟。注意这不构成部署闸门 —— 部署走 Cloudflare 的 Git 集成，不看 CI。
     needs: verify
-    # Playwright 1.59 只认到 ubuntu 24.04；`ubuntu-latest` 已漂到 26.04，
-    # `playwright install --with-deps` 会直接拒绝安装（Cannot install dependencies for ubuntu26.04-x64）。
+    # Playwright 1.59 仅支持到 ubuntu-24.04（ubuntu-latest 已切到 26.04）。
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -125,7 +90,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Playwright 浏览器二进制按版本缓存（key 含实际 --version），避免每个 job 都从 CDN 拉一遍。
       - name: Resolve Playwright version
         run: echo "PLAYWRIGHT_VERSION=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_ENV"
 
@@ -140,16 +104,9 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      # test:e2e 自带 `vite build --mode e2e` + preview(:3401)，只跑不需要真实 Worker 的浏览器侧用例
-      # （sender-sharing、receiver-recovery）。需要真实 Worker 信令的 product-transfer / screenshare
-      # 用例在下方的 e2e-product job 里跑：两者构建模式不同（e2e vs production），而且产品级用例慢
-      # （本地实测约 2-3 分钟），合进同一个 job 只会拖长反馈时间。
       - name: Browser tests
         run: npm run test:e2e
 
-      # 失败证据：trace/screenshot 由 playwright.config.ts 的 retain-on-failure /
-      # only-on-failure 产出，全落在 test-results/。必须 always() 才拿得到；失败时缺文件
-      # 也要在日志里喊一声（warn），而不是安静地跳过。
       - name: Upload Playwright artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -161,14 +118,10 @@ jobs:
 
   e2e-product:
     name: 'e2e (product: transfer + screenshare, real Worker)'
-    # 同上：product 套件本地就要 2-3 分钟，不该在 verify 已经红了之后继续跑。
     needs: verify
-    # 与上面的 e2e job 同样的 24.04 理由。
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      # `wrangler dev` 在本地模式（workerd）里跑，不需要 Cloudflare 账号或网络；
-      # 关掉遥测、并显式声明 CI，避免它尝试任何交互式提示。
       CI: 'true'
       WRANGLER_SEND_METRICS: 'false'
     steps:
@@ -198,8 +151,7 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      # 8787 必须是空的：start-server-and-test 只等这个端口可连，被占用时会误判「服务已就绪」，
-      # 然后把 playwright 指到别人的服务上。
+      # 防止 start-server-and-test 误连到已占用 :8787 的进程。
       - name: Assert port 8787 is free
         run: |
           if ss -ltn | grep -q ':8787 '; then
@@ -208,16 +160,10 @@ jobs:
             exit 1
           fi
 
-      # test:e2e:product-transfer = `npm run build` + `wrangler dev`(:8787) + playwright
-      # --config=playwright.product.config.ts，覆盖 product-transfer.spec.ts（3 条：SEO 元数据、
-      # 2 MiB 真实传输、口令撤销宽限恢复）与 screenshare.spec.ts（22 条：分享/观看帧增长、
-      # 信令被拒终态、登记限流、瞬时失败恢复、卡住终态、房号过期、停止后立即重启、观众媒体失败、
-      # 无活跃分享者的死链终态、第 7 位观众满员提示）。屏幕共享用 Chromium 的 fake display capture（flag 见
-      # playwright.product.config.ts），因此 runner 上不需要 X server 或真实屏幕。
       - name: Product tests (transfer + screenshare)
         run: npm run test:e2e:product-transfer
 
-      # start-server-and-test 只 kill 它直接启动的 npm 进程，wrangler 的 workerd 子进程可能活下来。
+      # 清理 start-server-and-test 退出后可能残留的 wrangler / workerd 子进程。
       - name: Kill stray worker processes
         if: always()
         run: |
@@ -229,8 +175,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-product-transfer
-          # reporter 是 list，不会生成 playwright-report/；有内容的只有 test-results/
-          # （trace / screenshot / error-context）。
           path: test-results/
           retention-days: 7
           if-no-files-found: warn
