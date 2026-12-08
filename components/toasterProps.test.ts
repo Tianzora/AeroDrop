@@ -14,3 +14,7 @@ test('toast 容器是 live region：sonner 的 section 带 aria-live，且标签
   assert.match(markup, /aria-live="polite"/);
   assert.match(markup, /aria-label="通知/);
 });
+
+test('toast 不拦截指针事件：避免挡住下方按钮', () => {
+  assert.equal(TOASTER_PROPS.toastOptions?.style?.pointerEvents, 'none');
+});
