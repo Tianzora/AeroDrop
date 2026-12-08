@@ -54,7 +54,7 @@
     "@types/react": "^19.2.10",
     "@types/react-dom": "^19.2.3",
     "@types/streamsaver": "^2.0.5",
-    "@vitejs/plugin-react": "^6.2.1",
+    "@vitejs/plugin-react": "^6.3.1",
     "start-server-and-test": "^3.0.13",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.22.4",
