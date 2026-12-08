@@ -302,8 +302,8 @@ test('workflow 接线检查器自身必须能抓住各种「悄悄关掉门禁�
   // 8. needs 改挂到别的 job：verify 红了浏览器用例照跑（或反过来被跳过）
   expectProblem(
     mutate(
-      '    # 20 分钟。注意这不构成部署闸门 —— 部署走 Cloudflare 的 Git 集成，不看 CI。\n    needs: verify',
-      '    # 20 分钟。注意这不构成部署闸门 —— 部署走 Cloudflare 的 Git 集成，不看 CI。\n    needs: coverage-components'
+      '  e2e:\n    name: e2e (chromium)\n    needs: verify',
+      '  e2e:\n    name: e2e (chromium)\n    needs: coverage-components'
     ),
     '必须 needs: verify'
   );
