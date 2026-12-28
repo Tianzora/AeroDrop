@@ -22,7 +22,7 @@ export type ShareCodeHttpOptions = {
 };
 
 /** 32 字节随机 secret，作为信令 token。 */
-const createShareSecret = (): string =>
+export const createShareCodeSecret = (): string =>
   toHex(crypto.getRandomValues(new Uint8Array(SHARE_CODE_SECRET_BYTES)));
 
 const isSixDigits = (value: unknown): value is string =>
@@ -62,6 +62,11 @@ export const requestShareCode = async (
     ttlSeconds?: number;
     /** 重新登记/续期时复用已有 secret，保持 peerId 与 HMAC 的绑定不变。 */
     secret?: string;
+    /**
+     * 该 peerId 当前有效会话的证明（来自先无口令注册 WS 时 registered 帧的 sessionProof）。
+     * 服务端据此确认创建者确实拥有该 peerId，缺失或与绑定不符会被拒（403）。
+     */
+    sessionProof?: string;
   },
   options?: ShareCodeHttpOptions,
 ): Promise<ShareCodeRequestResult> => {
@@ -69,7 +74,7 @@ export const requestShareCode = async (
     return { status: 'failed' };
   }
 
-  const secret = input.secret && input.secret.length >= 16 ? input.secret : createShareSecret();
+  const secret = input.secret && input.secret.length >= 16 ? input.secret : createShareCodeSecret();
   const secretHash = await computeShareCodeSecretHash(secret, input.peerId);
 
   const hooks = getAeroDropE2EHooks();
@@ -78,6 +83,7 @@ export const requestShareCode = async (
       peerId: input.peerId,
       secretHash,
       code: input.requestedCode,
+      sessionProof: input.sessionProof,
     });
     if (!override || !isSixDigits(override.code)) {
       return { status: 'failed' };
@@ -107,6 +113,7 @@ export const requestShareCode = async (
         secretHash,
         ...(input.requestedCode ? { code: input.requestedCode } : {}),
         ...(typeof input.ttlSeconds === 'number' ? { ttlSeconds: input.ttlSeconds } : {}),
+        ...(input.sessionProof ? { sessionProof: input.sessionProof } : {}),
       }),
       cache: 'no-store',
       signal: controller.signal,

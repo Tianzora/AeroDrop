@@ -206,6 +206,36 @@ test('validates the create payload shape including the optional code', async () 
   assert.equal(validateShareCodeCreatePayload([]).ok, false);
 });
 
+test('create payload 接受可选 sessionProof，并拒绝格式非法的 proof', async () => {
+  const secretHash = await computeShareCodeSecretHash(SECRET, PEER_ID);
+  const sessionProof = 'a'.repeat(64);
+
+  // 旧客户端不带 proof：校验形状不变（兼容期仍通过校验，由 DO 侧拒绝创建）。
+  assert.deepEqual(validateShareCodeCreatePayload({ peerId: PEER_ID, secretHash }), {
+    ok: true,
+    peerId: PEER_ID,
+    secretHash,
+    code: null,
+  });
+  // 带合法 proof：原样透传，供 DO 校验归属。
+  assert.deepEqual(validateShareCodeCreatePayload({ peerId: PEER_ID, secretHash, sessionProof }), {
+    ok: true,
+    peerId: PEER_ID,
+    secretHash,
+    code: null,
+    sessionProof,
+  });
+  // 非法格式：直接拒绝，避免把畸形 proof 透传到 DO。
+  assert.equal(
+    validateShareCodeCreatePayload({ peerId: PEER_ID, secretHash, sessionProof: 'not-a-proof' }).ok,
+    false
+  );
+  assert.equal(
+    validateShareCodeCreatePayload({ peerId: PEER_ID, secretHash, sessionProof: 'a'.repeat(63) }).ok,
+    false
+  );
+});
+
 const buildRegistrationInput = async (overrides: {
   code?: string | null;
   token?: string | null;

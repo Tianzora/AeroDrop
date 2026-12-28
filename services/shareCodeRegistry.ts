@@ -1,5 +1,6 @@
 import { SHARE_CODE_UNKNOWN_LOOKUP_RETRY_AFTER_SECONDS } from '../constants/signaling';
 import { toHex } from './hashUtils';
+import { isValidSessionProof } from './signaling/sessionBinding';
 /** 全局未知码预算耗尽后建议的退避秒数（DO 返回 429 的 Retry-After）。 */
 export { SHARE_CODE_UNKNOWN_LOOKUP_RETRY_AFTER_SECONDS } from '../constants/signaling';
 
@@ -55,7 +56,15 @@ export type ShareCodeRegistrationDecision =
   | { allowed: false; reason: ShareCodeRegistrationReason };
 
 export type ValidatedShareCodeCreatePayload =
-  | { ok: true; peerId: string; secretHash: string; code: string | null; ttlMs?: number }
+  | {
+      ok: true;
+      peerId: string;
+      secretHash: string;
+      code: string | null;
+      ttlMs?: number;
+      // 当前 peerId 的有效会话证明；DO 侧据此确认创建者拥有该 peerId（详见 sessionBinding）。
+      sessionProof?: string;
+    }
   | { ok: false; error: string };
 
 export type ShareCodeAllocationResult =
@@ -158,11 +167,12 @@ export const validateShareCodeCreatePayload = (payload: unknown): ValidatedShare
     return { ok: false, error: 'Body must be a JSON object' };
   }
 
-  const { peerId, secretHash, code, ttlSeconds } = payload as {
+  const { peerId, secretHash, code, ttlSeconds, sessionProof } = payload as {
     peerId?: unknown;
     secretHash?: unknown;
     code?: unknown;
     ttlSeconds?: unknown;
+    sessionProof?: unknown;
   };
   if (typeof peerId !== 'string' || !isValidSharePeerId(peerId.trim())) {
     return { ok: false, error: 'peerId must be a random 8-128 char [A-Za-z0-9_-] id' };
@@ -172,6 +182,10 @@ export const validateShareCodeCreatePayload = (payload: unknown): ValidatedShare
   }
   if (code !== undefined && code !== null && normalizeShareCode(typeof code === 'string' ? code : null) === null) {
     return { ok: false, error: 'code must be six digits' };
+  }
+  // 这里只校验格式；「是否真是该 peerId 的持有者」由 DO 侧结合会话绑定判定。
+  if (sessionProof !== undefined && sessionProof !== null && !isValidSessionProof(sessionProof)) {
+    return { ok: false, error: 'sessionProof must be a 64 char hex session proof' };
   }
 
   if (ttlSeconds !== undefined && ttlSeconds !== null) {
@@ -189,6 +203,7 @@ export const validateShareCodeCreatePayload = (payload: unknown): ValidatedShare
     secretHash: secretHash.toLowerCase(),
     code: normalizeShareCode(typeof code === 'string' ? code : null),
     ...(typeof ttlSeconds === 'number' ? { ttlMs: Math.floor(ttlSeconds * 1000) } : {}),
+    ...(typeof sessionProof === 'string' ? { sessionProof } : {}),
   };
 };
 

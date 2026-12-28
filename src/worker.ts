@@ -228,9 +228,14 @@ const handleShareCodeCreate = async (request: Request, env: Env): Promise<Respon
     secretHash: validated.secretHash,
     ...(validated.code ? { code: validated.code } : {}),
     ...(validated.ttlMs ? { ttlMs: validated.ttlMs } : {}),
+    ...(validated.sessionProof ? { sessionProof: validated.sessionProof } : {}),
   });
   if (storeResponse === null) {
     return shareCodeJson({ error: SHARE_CODE_ERROR_MESSAGES.allocationFailed }, 503);
+  }
+  if (storeResponse.status === 403) {
+    // 创建者无法证明自己持有该 peerId 的有效会话：拒绝抢占别人的身份。
+    return shareCodeJson(SHARE_CODE_FORBIDDEN_BODY, 403);
   }
   if (storeResponse.status === 409) {
     return shareCodeJson(SHARE_CODE_TAKEN_BODY, 409);

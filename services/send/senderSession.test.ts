@@ -261,6 +261,10 @@ const createDeps = (
       beacons.push(`${url} ${body}`);
       return true;
     },
+    // 创建口令前要先取证：这些依赖在单测里返回固定值，避免依赖真实 WebSocket。
+    createShareCodeSecret: () => 'f'.repeat(64),
+    computeShareCodeSecretHash: async () => 'a'.repeat(64),
+    fetchSignalingSessionProof: async () => 'c'.repeat(64),
     ...overrides,
   };
   return { deps, clock, requestCalls, revokeCalls, resumeCalls, beacons };
@@ -431,6 +435,10 @@ test('stop 之后迟到的登记会被静默注销，不写回 host', async () =
   const session = createSenderSession(host, deps);
 
   const started = session.start({ metadata, expiryOption: '1h' });
+  // 创建口令前要先算摘要并取证（多两个 await），这里多放几个微任务让请求真正发出并挂起，
+  // 再在请求未返回时 stop()，验证迟到登记被静默注销。
+  await Promise.resolve();
+  await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();
   session.stop();

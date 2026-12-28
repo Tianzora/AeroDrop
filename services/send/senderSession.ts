@@ -7,10 +7,11 @@ import {
   getPeerRuntimeErrorMessage,
   isShareSessionLostError,
 } from '../connectionGuidance';
-import { loadPeerRuntime, type Peer } from '../peerRuntime';
+import { fetchSignalingSessionProof, loadPeerRuntime, type Peer } from '../peerRuntime';
 import { createSessionActivityTracker } from '../sessionActivityTracker';
-import { clampShareCodeTtlSeconds } from '../shareCodeRegistry';
+import { clampShareCodeTtlSeconds, computeShareCodeSecretHash } from '../shareCodeRegistry';
 import {
+  createShareCodeSecret,
   isValidShareCode,
   requestShareCode,
   resumeShareSession,
@@ -34,6 +35,8 @@ export type SenderShareRegistration = {
   peerId: string;
   secret: string;
   secretHash: string;
+  /** 创建口令时携带、并由信令注册轮换下来的会话证明；重试时复用它避免重新取证。 */
+  sessionProof?: string;
 };
 
 /** 与宿主（组件）的边界：所有 setState、通知、telemetry 都从这里进。 */
@@ -92,6 +95,12 @@ export interface SenderSessionDeps {
   requestShareCode: typeof requestShareCode;
   revokeShareSession: typeof revokeShareSession;
   resumeShareSession: typeof resumeShareSession;
+  /** 生成口令密钥（32 字节 hex）；必须在取 proof 前定下，保证 WS 摘要与口令摘要同源。 */
+  createShareCodeSecret: typeof createShareCodeSecret;
+  /** 计算口令密钥摘要 HMAC(secret, peerId)，同时用于信令 WS 的 sessionSecretHash。 */
+  computeShareCodeSecretHash: typeof computeShareCodeSecretHash;
+  /** 无口令注册一次信令 WS 取回 sessionProof；拿不到返回 null。 */
+  fetchSignalingSessionProof: typeof fetchSignalingSessionProof;
   createPeerId: () => string;
   sendPauseBeacon: (url: string, body: string) => boolean;
   clock: SenderSessionClock;
@@ -136,6 +145,9 @@ const defaultDeps: SenderSessionDeps = {
   requestShareCode,
   revokeShareSession,
   resumeShareSession,
+  createShareCodeSecret,
+  computeShareCodeSecretHash,
+  fetchSignalingSessionProof,
   createPeerId: () => `peer-${crypto.randomUUID()}`,
   sendPauseBeacon: pauseBeacon,
   clock: defaultClock,
@@ -301,16 +313,33 @@ export class SenderSession {
     let senderPeerId: string;
     let displayCode: string;
     let signalingToken: string;
+    let sessionProof: string | undefined;
     if (reuseRegistration && previousRegistration) {
       senderPeerId = previousRegistration.peerId;
       displayCode = previousRegistration.code;
       signalingToken = previousRegistration.secret;
+      sessionProof = previousRegistration.sessionProof;
     } else {
       senderPeerId = this.deps.createPeerId();
+      // 创建口令现在必须证明创建者拥有该 peerId：先无口令注册一次信令 WS 拿到 sessionProof，
+      // 再携 proof 创建口令。secret 必须在取证前定下，因为 WS 的 sessionSecretHash 与口令登记的
+      // secretHash 必须同源（服务端据此把创建者和 peerId 绑定起来）。
+      const secret = this.deps.createShareCodeSecret();
+      const secretHash = await this.deps.computeShareCodeSecretHash(secret, senderPeerId);
+      if (!this.isActivityCurrent(token)) return;
+      const proof = await this.deps.fetchSignalingSessionProof(senderPeerId, { sessionSecretHash: secretHash });
+      if (!this.isActivityCurrent(token)) return;
+      if (!proof) {
+        this.host.setPhase('error', '创建分享口令失败，请重试');
+        return;
+      }
+      sessionProof = proof;
       const registration = await this.deps.requestShareCode({
         peerId: senderPeerId,
         requestedCode,
         ttlSeconds: shareTtlSeconds,
+        secret,
+        sessionProof,
       });
 
       if (registration.status !== 'ok') {
@@ -330,7 +359,7 @@ export class SenderSession {
         void this.deps.revokeShareSession({
           code: registration.code,
           peerId: senderPeerId,
-          secret: registration.secret,
+          secret,
         }).catch(() => {});
         return;
       }
@@ -342,6 +371,7 @@ export class SenderSession {
         peerId: senderPeerId,
         secret: registration.secret,
         secretHash: registration.secretHash,
+        sessionProof,
       };
       this.startIceRefresh(token);
       if (input.expiryOption === 'never') this.startRenewal(token);
@@ -356,6 +386,7 @@ export class SenderSession {
         pingInterval: 5000,
         signalingCode,
         signalingToken,
+        ...(sessionProof ? { sessionProof } : {}),
         config: {
           iceServers: iceConfig.iceServers,
           iceCandidatePoolSize: iceConfig.iceCandidatePoolSize,
@@ -503,11 +534,15 @@ export class SenderSession {
       if (!this.isActivityCurrent(token)) return;
       const current = this.registration;
       if (!current) return;
+      // 续期也是「create」，同样要证明归属：优先用当前 peer 轮换下来的最新 proof，
+      // 退回到创建口令时携带的 proof（服务端在宽限期内仍认历史 proof）。
+      const liveProof = this.host.getPeer()?.getSessionProof?.() ?? current.sessionProof;
       void this.deps.requestShareCode({
         peerId: current.peerId,
         requestedCode: current.code,
         ttlSeconds: 86_400,
         secret: current.secret,
+        ...(liveProof ? { sessionProof: liveProof } : {}),
       })
         .then((result) => {
           // 409/429 都是正常返回而不是 reject；只看 catch 会把最常见的失败全部吞掉。

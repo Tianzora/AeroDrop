@@ -10,7 +10,9 @@
  */
 
 import { SCREEN_SHARE_ROOM_TTL_SECONDS } from '../../constants/transfer.ts';
-import { requestShareCode, revokeShareSession } from '../shareCodeSession.ts';
+import { fetchSignalingSessionProof } from '../peerRuntime.ts';
+import { computeShareCodeSecretHash } from '../shareCodeRegistry.ts';
+import { createShareCodeSecret, requestShareCode, revokeShareSession } from '../shareCodeSession.ts';
 
 export type ScreenShareRoom = {
   peerId: string;
@@ -88,11 +90,17 @@ export const describeScreenShareRoomFailure = (status: string): string => {
 
 export const registerScreenShareRoom = async (input?: {
   peerId?: string;
+  /** 复用已生成的 secret：取证明前要先用它算出 secretHash 去注册信令 WS。 */
+  secret?: string;
+  /** 先无口令注册 WS 拿到的会话 proof；创建口令必须携带，缺失或与绑定不符会被拒。 */
+  sessionProof?: string;
 }): Promise<ScreenShareRoomRegistration> => {
   const peerId = input?.peerId ?? createScreenSharePeerId();
   const result = await requestShareCode({
     peerId,
     ttlSeconds: SCREEN_SHARE_ROOM_TTL_SECONDS,
+    ...(input?.secret ? { secret: input.secret } : {}),
+    ...(input?.sessionProof ? { sessionProof: input.sessionProof } : {}),
   });
 
   if (result.status !== 'ok') {
@@ -114,6 +122,29 @@ export const registerScreenShareRoom = async (input?: {
       expiresAt: result.expiresAt,
     },
   };
+};
+
+export type ScreenShareRoomProvisioning =
+  | { status: 'ok'; room: ScreenShareRoom; sessionProof: string }
+  | ScreenShareRoomFailure;
+
+/**
+ * 新建房号：生成 peerId 与 secret，先无口令注册一次信令 WS 取回 sessionProof，
+ * 再携 proof 登记房号。secret 必须在取证前定下，保证 WS 的 sessionSecretHash
+ * 与房号登记的摘要同源；proof 缺失按一般失败处理。
+ */
+export const provisionScreenShareRoom = async (): Promise<ScreenShareRoomProvisioning> => {
+  const peerId = createScreenSharePeerId();
+  const secret = createShareCodeSecret();
+  const secretHash = await computeShareCodeSecretHash(secret, peerId);
+  const sessionProof = await fetchSignalingSessionProof(peerId, { sessionSecretHash: secretHash });
+  if (!sessionProof) {
+    return { status: 'failed', reason: 'failed', message: describeScreenShareRoomFailure('failed') };
+  }
+  const registration = await registerScreenShareRoom({ peerId, secret, sessionProof });
+  return registration.status === 'ok'
+    ? { status: 'ok', room: registration.room, sessionProof }
+    : registration;
 };
 
 /**
@@ -140,12 +171,14 @@ export type ScreenShareRoomRenewal = {
  */
 export const renewScreenShareRoom = async (
   room: ScreenShareRoom,
+  sessionProof?: string,
 ): Promise<ScreenShareRoomRenewal> => {
   const result = await requestShareCode({
     peerId: room.peerId,
     requestedCode: room.code,
     ttlSeconds: SCREEN_SHARE_ROOM_TTL_SECONDS,
     secret: room.secret,
+    ...(sessionProof ? { sessionProof } : {}),
   });
   if (result.status !== 'ok') return { ok: false, expiresAt: null };
   return { ok: true, expiresAt: result.expiresAt };

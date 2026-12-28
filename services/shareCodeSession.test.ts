@@ -74,6 +74,27 @@ test('requestShareCode posts registration, issues secret bound to peerId, and su
   });
 });
 
+test('requestShareCode 携带 sessionProof 时透传到请求体；403 归属拒绝映射为 failed', async () => {
+  const sessionProof = 'b'.repeat(64);
+  const ok = captureFetch(() => jsonResponse({ code: '654321', expiresAt: 1234 }));
+  const result = await requestShareCode(
+    { peerId: PEER_ID, sessionProof },
+    { fetchImpl: ok.impl, baseUrl: 'https://example.test/' },
+  );
+  assert.equal(result.status, 'ok');
+  assert.equal(ok.calls.length, 1);
+  const body = readBody(ok.calls[0]);
+  assert.equal(body.sessionProof, sessionProof);
+  assert.equal(body.peerId, PEER_ID);
+
+  // DO 侧拒绝归属证明（无 / 伪造 proof）返回 403：客户端归为 failed，不重试。
+  const forbidden = captureFetch(() => jsonResponse({ error: 'forbidden' }, 403));
+  assert.deepEqual(
+    await requestShareCode({ peerId: PEER_ID }, { fetchImpl: forbidden.impl }),
+    { status: 'failed' },
+  );
+});
+
 test('requestShareCode rejects malformed requested code and maps 409/429/error/malformed payload', async () => {
   const { impl: unusedImpl, calls } = captureFetch(() => jsonResponse({}));
   assert.deepEqual(

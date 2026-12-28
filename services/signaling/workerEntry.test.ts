@@ -282,6 +282,31 @@ const serverOf = (response: FakeResponse): FakeSocket => {
   return server;
 };
 
+/**
+ * 创建分享口令现在必须证明 peerId 归属：先走真实握手拿注册帧签发的 sessionProof，
+ * 再带着它去 POST /api/share-code。返回的就是创建请求要带的证明。
+ */
+const establishShareCodeOwnership = async (
+  entry: Entry,
+  peerId: string,
+  secretHashChar: string
+): Promise<string> => {
+  const response = await entry.call(
+    wsRequest(`?peerId=${peerId}&sessionSecretHash=${secretHashChar.repeat(64)}`)
+  );
+  assert.equal(response.status, 101);
+  const registered = serverOf(response).lastMessage() as {
+    type?: string;
+    sessionProof?: string;
+  } | null;
+  assert.equal(registered?.type, 'registered');
+  const sessionProof = registered?.sessionProof;
+  assert.match(sessionProof ?? '', /^[0-9a-f]{64}$/);
+  // 绑定在 waitUntil 里提交；让出一轮宏任务等提交落库再返回。
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return sessionProof as string;
+};
+
 test('非白名单路径整体落到 ASSETS，并套上响应策略（安全头 + 缓存策略）', async () => {
   const entry = await createEntry();
 
@@ -404,7 +429,11 @@ test('/api/share-code：跨站 Origin 403；凭证不匹配 revoke 也是 403（
     request('/api/share-code', {
       method: 'POST',
       headers: { [CF_IP_HEADER]: '203.0.113.31', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ peerId: 'ENTRYSHARE01', secretHash: 'a'.repeat(64) }),
+      body: JSON.stringify({
+        peerId: 'ENTRYSHARE01',
+        secretHash: 'a'.repeat(64),
+        sessionProof: await establishShareCodeOwnership(entry, 'ENTRYSHARE01', 'a'),
+      }),
     })
   );
   assert.equal(created.status, 200);
@@ -606,8 +635,13 @@ test('/api/share-code：撤销带 grace 后可 resume 取消注销，错摘要�
   const headers = { [CF_IP_HEADER]: '203.0.113.70', 'Content-Type': 'application/json' };
   const credential = { peerId: 'ENTRYSHARE02', secretHash: 'c'.repeat(64) };
 
+  const sessionProof = await establishShareCodeOwnership(entry, 'ENTRYSHARE02', 'c');
   const created = await entry.call(
-    request('/api/share-code', { method: 'POST', headers, body: JSON.stringify(credential) })
+    request('/api/share-code', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...credential, sessionProof }),
+    })
   );
   assert.equal(created.status, 200);
   const { code } = (await created.json()) as { code: string };
