@@ -550,15 +550,25 @@ export class SignalingHub extends DurableObject<Env> {
     // 回 503 + Retry-After，让客户端按已有退避逻辑重试，代价是一次可重试的失败。
     let slotUnavailable = false;
     const respondRateLimited = (): Response => {
-      server.send(
-        JSON.stringify({
-          type: 'error',
-          code: 'rate-limited',
-          message: 'Too many signaling sessions',
-          limit: 'session',
-        } satisfies SignalingEnvelope)
-      );
-      server.close(4029, 'Too many sessions');
+      // 名额判定/回滚里有 await（跨片名额 RPC）。期间客户端可能已断开，此时对已关闭
+      // 的 server socket 调 send 会同步抛未处理异常；拒收结论本身不变，仍返回 101。
+      try {
+        server.send(
+          JSON.stringify({
+            type: 'error',
+            code: 'rate-limited',
+            message: 'Too many signaling sessions',
+            limit: 'session',
+          } satisfies SignalingEnvelope)
+        );
+      } catch {
+        // The peer may already be closed.
+      }
+      try {
+        server.close(4029, 'Too many sessions');
+      } catch {
+        // 已经断开就没什么可关的。
+      }
       return acceptClient(client);
     };
     // 名额服务不可达：HTTP 层直接 503（客户端按退避重连），同时把已经 accept 的服务端
@@ -840,7 +850,14 @@ export class SignalingHub extends DurableObject<Env> {
 
     let payload: SignalingEnvelope;
     try {
-      payload = JSON.parse(message) as SignalingEnvelope;
+      const parsed: unknown = JSON.parse(message);
+      // JSON `null` 解析成功但读 `payload.type` 会同步抛 TypeError；webSocketMessage 里
+      // 的异常无人捕获，会让整个 DO 实例的会话受牵连。非对象帧一律按非法消息拒绝。
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        this.sendError(ws, 'invalid-message', 'Signaling payload must be a JSON object');
+        return;
+      }
+      payload = parsed as SignalingEnvelope;
     } catch {
       this.sendError(ws, 'invalid-message', 'Invalid JSON signaling payload');
       return;
@@ -1328,7 +1345,13 @@ export class SignalingHub extends DurableObject<Env> {
     if (!target) {
       return json({ delivered: false });
     }
-    target.send(message);
+    try {
+      target.send(message);
+    } catch {
+      // 目标 socket 已关闭但 close 事件尚未处理：按未投递上报，不让异常逃出内部 fetch
+      // （逃出去会变成 500，并可能重置整个 DO 实例）。
+      return json({ delivered: false });
+    }
     return json({ delivered: true });
   }
 
@@ -1368,8 +1391,15 @@ export class SignalingHub extends DurableObject<Env> {
   private async deliverSignaling(targetPeerId: string, message: string): Promise<boolean> {
     const target = this.sessionsByPeer.get(targetPeerId);
     if (target) {
-      target.send(message);
-      return true;
+      // 目标 socket 刚关闭但 close 事件尚未处理时，send 会同步抛异常。这里必须按
+      // 「未投递」返回 false：异常逃出去会被投递链的 catch 吞掉，发送方永远收不到
+      // peer-unavailable（协商干等超时）；跨片路径下还会把目标片的内部 fetch 打成 500。
+      try {
+        target.send(message);
+        return true;
+      } catch {
+        return false;
+      }
     }
     const shardCount = this.getSignalingShardCount();
     if (shardCount <= 1) return false;
@@ -1920,13 +1950,19 @@ export class SignalingHub extends DurableObject<Env> {
    * 拿着分享链接的扫描者可以把日志打满。4010 是客户端约定的「会话冲突」终态码。
    */
   private sendSessionConflict(server: WebSocket, peerId: string, now: number): void {
-    server.send(
-      JSON.stringify({
-        type: 'error',
-        code: 'session-conflict',
-        message: 'Session is bound to another connection',
-      } satisfies SignalingEnvelope)
-    );
+    // 这条路径前可能有 await（竞争复核里的名额回滚）：socket 期间关闭时 send/close 会
+    // 同步抛异常，不能让它逃出 fetch——冲突记账仍要完成，关闭失败则无关紧要。
+    try {
+      server.send(
+        JSON.stringify({
+          type: 'error',
+          code: 'session-conflict',
+          message: 'Session is bound to another connection',
+        } satisfies SignalingEnvelope)
+      );
+    } catch {
+      // The peer may already be closed.
+    }
     signalingTelemetry.record('signal_session_conflict', { shardCount: this.getSignalingShardCount() });
     if (now - (this.lastConflictLogAt.get(peerId) ?? 0) >= 60_000) {
       if (this.lastConflictLogAt.size > 500) this.lastConflictLogAt.clear();
@@ -1935,6 +1971,10 @@ export class SignalingHub extends DurableObject<Env> {
         peerId,
       });
     }
-    server.close(4010, 'Signaling session conflict');
+    try {
+      server.close(4010, 'Signaling session conflict');
+    } catch {
+      // 已经断开就没什么可关的。
+    }
   }
 }
