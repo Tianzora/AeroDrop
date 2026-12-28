@@ -44,6 +44,7 @@ import {
   hashSessionProof,
   isValidSessionProof,
   isValidSessionSecretHash,
+  shouldAcceptShareCodeCreate,
 } from '../services/signaling/sessionBinding';
 import { planSignalingSessionSeat } from '../services/signaling/sessionSeat';
 import {
@@ -62,6 +63,7 @@ import {
   findActiveShareCode as readActiveShareCode,
   findActiveShareCodeByPeerId as readActiveShareCodeByPeerId,
   findRecentTombstoneByPeerId as readRecentShareCodeTombstone,
+  findSessionBinding,
   initializeSessionBindingSchema,
   initializeSessionSlotSchema,
   initializeShareCodeSchema,
@@ -1802,6 +1804,33 @@ export class SignalingHub extends DurableObject<Env> {
     return applyRevokeShareCode(this.getSql(), record, now);
   }
 
+  /**
+   * 创建分享口令前确认请求者确实持有该 peerId 的有效会话。
+   *
+   * 否则任何拿到过一次有效口令的人（GET /api/share-code?code= 或信令的 sourcePeerId
+   * 都会泄露 peerId）就能在「无活跃码行、也无未过期墓碑」的窄窗口里用自己的 secretHash
+   * 抢先建码，把真正的 peerId 持有者锁在门外最长约 48h。这里要求携带与
+   * signaling_session_bindings 里 proof_hash 一致的 sessionProof，且必须存在活跃绑定。
+   */
+  private async verifyShareCodeCreateOwnership(
+    peerId: string,
+    sessionProof: string | null,
+    now: number
+  ): Promise<boolean> {
+    if (!sessionProof || !isValidSessionProof(sessionProof)) return false;
+    const binding = findSessionBinding(this.getSql(), peerId, now);
+    if (!binding) return false;
+    const incomingProofHash = await hashSessionProof(sessionProof);
+    return shouldAcceptShareCodeCreate({
+      boundSecretHash: binding.secretHash ?? undefined,
+      storedProofHash: binding.proofHash,
+      recentProofHashes: binding.recentProofHashes,
+      secretHashGraceExpiresAt: binding.secretHashExpiresAt,
+      incomingProofHash,
+      now,
+    });
+  }
+
   private async handleShareCodeInternalRequest(request: Request): Promise<Response> {
     let payload: {
       op?: unknown;
@@ -1810,6 +1839,7 @@ export class SignalingHub extends DurableObject<Env> {
       code?: unknown;
       ttlMs?: unknown;
       graceMs?: unknown;
+      sessionProof?: unknown;
     };
     try {
       payload = (await request.json()) as typeof payload;
@@ -1823,6 +1853,12 @@ export class SignalingHub extends DurableObject<Env> {
     if (payload.op === 'create') {
       if (typeof payload.peerId !== 'string' || typeof payload.secretHash !== 'string') {
         return new Response('Bad Request', { status: 400 });
+      }
+
+      // 归属校验必须先于 registerShareCode：缺 proof 或 proof 与绑定不符一律拒绝。
+      const sessionProof = typeof payload.sessionProof === 'string' ? payload.sessionProof : null;
+      if (!(await this.verifyShareCodeCreateOwnership(payload.peerId, sessionProof, now))) {
+        return Response.json(SHARE_CODE_FORBIDDEN_BODY, { status: 403 });
       }
 
       const requestedCode = typeof payload.code === 'string' ? normalizeShareCode(payload.code) : null;

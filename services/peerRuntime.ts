@@ -299,6 +299,90 @@ const createSignalingConnection = (
   return { url: wsUrl.toString(), protocols: [baseProtocol, protocol] };
 };
 
+export type SignalingProofFetchOptions = {
+  signalingCode?: string;
+  signalingToken?: string;
+  sessionSecretHash?: string;
+  /** 取证超时；超时按拿不到 proof 处理。 */
+  timeoutMs?: number;
+};
+
+/**
+ * 无口令注册一次信令 WS，只为拿到 `registered` 帧里的 sessionProof，随后立即断开。
+ *
+ * 为什么需要：`POST /api/share-code` 现在要求创建者证明自己拥有该 peerId（携带与
+ * signaling_session_bindings 里 proof_hash 一致的 sessionProof）。而 proof 只能通过一次
+ * 带 `sessionSecretHash` 的信令注册拿到（首次注册时服务端才签发并落库）。所以客户端必须
+ * 「先无口令注册 WS 取 proof，再携 proof 创建口令」。这里用一条短命连接完成取证，拿到后立即
+ * 关闭；关闭动作不会清除会话绑定（绑定只在过期或下一次轮换时更新），随后用 proof 建立真正
+ * 带 code+token+proof 的连接即可。
+ *
+ * 拿不到 proof（网络不通 / 服务端拒绝 / 环境无 WebSocket）返回 null，由调用方按失败处理。
+ * E2E/演示模式可经 `createSessionProofOverride` 注入，避免依赖真实 Worker。
+ */
+export const fetchSignalingSessionProof = (
+  peerId: string,
+  options: SignalingProofFetchOptions = {}
+): Promise<string | null> => {
+  const override = getAeroDropE2EHooks()?.createSessionProofOverride?.({
+    peerId,
+    sessionSecretHash: options.sessionSecretHash,
+  });
+  if (override !== undefined) return Promise.resolve(override);
+
+  if (typeof WebSocket === 'undefined') return Promise.resolve(null);
+
+  return new Promise<string | null>((resolve) => {
+    let socket: WebSocket | null = null;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) clearTimeout(timer);
+      try {
+        socket?.close();
+      } catch {
+        /* 关闭失败不影响结果 */
+      }
+      resolve(value);
+    };
+    try {
+      const { url, protocols } = createSignalingConnection(peerId, {
+        signalingCode: options.signalingCode,
+        signalingToken: options.signalingToken,
+        sessionSecretHash: options.sessionSecretHash,
+      });
+      socket = new WebSocket(url, protocols);
+    } catch {
+      resolve(null);
+      return;
+    }
+    const ws = socket;
+    timer = setTimeout(() => finish(null), options.timeoutMs ?? 15_000);
+    ws.onmessage = (event: MessageEvent) => {
+      let message: { type?: string; sessionProof?: string } | null = null;
+      try {
+        message = JSON.parse(typeof event.data === 'string' ? event.data : '');
+      } catch {
+        return;
+      }
+      if (!message) return;
+      if (message.type === 'registered') {
+        finish(
+          typeof message.sessionProof === 'string' && message.sessionProof
+            ? message.sessionProof
+            : null
+        );
+      } else if (message.type === 'error') {
+        finish(null);
+      }
+    };
+    ws.onerror = () => finish(null);
+    ws.onclose = () => finish(null);
+  });
+};
+
 const parseCandidateDetails = (candidate: RTCIceCandidateInit) => {
   const candidateLine = candidate.candidate || '';
   const parts = candidateLine.split(' ');

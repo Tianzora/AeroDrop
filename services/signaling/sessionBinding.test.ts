@@ -13,6 +13,7 @@ import {
   isValidSessionSecretHash,
   shouldAcceptSessionAdmission,
   shouldAcceptSessionReplacement,
+  shouldAcceptShareCodeCreate,
 } from './sessionBinding.ts';
 
 const HASH_A = 'a'.repeat(64);
@@ -314,5 +315,82 @@ test('首次注册的摘要只在短窗口内兜底，过期后必须用 proof',
       secretHashGraceExpiresAt: 0,
     }),
     'allow'
+  );
+});
+
+test('创建口令必须证明拥有该 peerId：无 proof / 伪造 proof 一律拒绝', () => {
+  const storedProofHash = 'c'.repeat(64);
+  const base = {
+    boundSecretHash: HASH_A,
+    storedProofHash,
+    now: 1_000,
+  } as const;
+
+  // 合法：携当前 proof 摘要，命中绑定。
+  assert.equal(shouldAcceptShareCodeCreate({ ...base, incomingProofHash: storedProofHash }), true);
+  // case-insensitive：proof 摘要是十六进制，大小写不改变语义。
+  assert.equal(
+    shouldAcceptShareCodeCreate({ ...base, incomingProofHash: storedProofHash.toUpperCase() }),
+    true
+  );
+  // 无 proof：任何只拿到 peerId/口令的人都不能抢先创建。
+  assert.equal(shouldAcceptShareCodeCreate({ ...base, incomingProofHash: null }), false);
+  assert.equal(shouldAcceptShareCodeCreate({ ...base, incomingProofHash: undefined }), false);
+  // 伪造 proof：与绑定不符即拒。
+  assert.equal(shouldAcceptShareCodeCreate({ ...base, incomingProofHash: 'd'.repeat(64) }), false);
+  assert.equal(shouldAcceptShareCodeCreate({ ...base, incomingProofHash: 'not-a-proof' }), false);
+
+  // 没有任何会话绑定（peerId 无有效会话）时，即使 proof 格式合法也必须拒绝：
+  // 这正是攻击者要利用的窄窗口，不能因为「没有绑定」就放行创建。
+  assert.equal(
+    shouldAcceptShareCodeCreate({
+      storedProofHash: null,
+      incomingProofHash: storedProofHash,
+      now: 1_000,
+    }),
+    false
+  );
+  // 绑定记录损坏：fail-closed。
+  assert.equal(
+    shouldAcceptShareCodeCreate({
+      boundSecretHash: HASH_A,
+      storedProofHash: 'not-a-proof',
+      incomingProofHash: 'not-a-proof',
+      now: 1_000,
+    }),
+    false
+  );
+  // 不接受静态摘要宽限兜底：只出示 secretHash（无 proof）时不能创建。
+  assert.equal(
+    shouldAcceptShareCodeCreate({
+      boundSecretHash: HASH_A,
+      storedProofHash,
+      incomingProofHash: undefined,
+      now: 1_000,
+    }),
+    false
+  );
+});
+
+test('创建口令接受宽限期内的历史 proof（重连后仍可续期）', () => {
+  const storedProofHash = 'c'.repeat(64);
+  const previousProofHash = 'e'.repeat(64);
+  const now = 10_000;
+  const input = {
+    boundSecretHash: HASH_A,
+    storedProofHash,
+    recentProofHashes: [{ proofHash: previousProofHash, expiresAt: now + SESSION_PROOF_GRACE_MS }],
+    now,
+  } as const;
+
+  assert.equal(shouldAcceptShareCodeCreate({ ...input, incomingProofHash: previousProofHash }), true);
+  // 历史条目过期后失效。
+  assert.equal(
+    shouldAcceptShareCodeCreate({
+      ...input,
+      incomingProofHash: previousProofHash,
+      recentProofHashes: [{ proofHash: previousProofHash, expiresAt: now }],
+    }),
+    false
   );
 });

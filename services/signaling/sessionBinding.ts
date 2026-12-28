@@ -135,6 +135,40 @@ export const shouldAcceptSessionAdmission = (input: {
 };
 
 /**
+ * 创建分享口令时的归属校验：请求者必须证明自己当前拥有该 peerId 的有效会话。
+ *
+ * 与信令准入不同，这里**不接受**首次绑定摘要的宽限兜底：口令一旦创建就会占住该
+ * peerId 并落墓碑（最长约 48h），必须由持有当前 proof 的真实会话发起。因此要求：
+ * 1) 该 peerId 存在签名会话绑定，且已轮换出 proof（证明曾真正注册过信令）；
+ * 2) 提交的 proof 摘要命中当前 proof 或宽限期内的历史 proof。
+ * 任一不满足即拒绝（fail-closed）。传入的绑定必须已按 peerId 查好（查不到即传空）。
+ */
+export const shouldAcceptShareCodeCreate = (input: {
+  boundSecretHash?: string | null;
+  storedProofHash?: string | null;
+  recentProofHashes?: ReadonlyArray<SessionProofHistoryEntry> | null;
+  secretHashGraceExpiresAt?: number | null;
+  incomingProofHash?: string | null;
+  now: number;
+}): boolean => {
+  // 必须提交合法 proof，且服务端必须已经为该 peerId 落过 proof 摘要；
+  // 仅凭静态分享密钥摘要（无 proof）不足以证明归属，直接拒绝。
+  if (!isValidSessionProof(input.incomingProofHash)) return false;
+  if (!isValidSessionProof(input.storedProofHash)) return false;
+  // 不传 incomingSecretHash：宽限兜底只用于信令重连，不能用来创建口令。
+  return (
+    shouldAcceptSessionAdmission({
+      boundSecretHash: input.boundSecretHash,
+      storedProofHash: input.storedProofHash,
+      recentProofHashes: input.recentProofHashes,
+      secretHashGraceExpiresAt: input.secretHashGraceExpiresAt,
+      incomingProofHash: input.incomingProofHash,
+      now: input.now,
+    }) === 'allow'
+  );
+};
+
+/**
  * 轮换时的下一份历史：把当前 proof 的摘要挪进宽限期列表，丢掉过期项，并限制条数。
  * 返回新数组，不改入参（Worker 拿它序列化进绑定记录）。
  */

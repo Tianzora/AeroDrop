@@ -32,6 +32,12 @@ export const resolveScreenSharePeerCredentials = (
 ): ScreenSharePeerCredentials =>
   createScreenSharePeerCredentials(room, recallSessionProof(room.peerId, storage));
 
+/** 续期等场景：取回目前为该房号保存的最新 proof（取不到返回 null）。 */
+export const recallScreenShareSessionProof = (
+  room: ScreenShareSessionRoom,
+  storage?: ProofStorage | null
+): string | null => recallSessionProof(room.peerId, storage);
+
 /** 服务端每次注册都轮换 proof：接住最新的一个，重建时才有可用的凭证。 */
 export const rememberScreenShareSessionProof = (
   room: ScreenShareSessionRoom,

@@ -13,10 +13,16 @@ export interface AeroDropE2EHooks {
   getIceConfigOverride?: () => IceConfigResult;
   createPeerRuntimeModule?: () => Promise<AeroDropPeerRuntimeModuleLike> | AeroDropPeerRuntimeModuleLike;
   // 口令服务需要 Worker；E2E 在 vite preview 下没有 Worker，用这两个钩子替代。
+  // 创建口令现在要先拿到会话 proof：preview 下无信令，用该钩子注入固定 proof。
+  createSessionProofOverride?: (input: {
+    peerId: string;
+    sessionSecretHash?: string;
+  }) => string | null;
   createShareCodeOverride?: (input: {
     peerId: string;
     secretHash: string;
     code?: string;
+    sessionProof?: string;
   }) => AeroDropShareCodeOverride | null;
   resolveShareCodeOverride?: (code: string) => { peerId: string; expiresAt: number } | null;
   // 演示模式：口令作废/恢复也必须可注入，否则会退回 shareCodeSession 的真实 fetch。

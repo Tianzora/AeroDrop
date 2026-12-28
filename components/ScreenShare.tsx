@@ -74,10 +74,9 @@ import { decideViewerHeartbeat } from '../services/screenShare/viewerHeartbeatPo
 import { createSingleFlightSlot, type SingleFlightSlot } from '../services/screenShare/peerInitGuard';
 import { describeViewerCapacity } from '../services/screenShare/viewerCapacity';
 import {
-  createScreenSharePeerId,
   isScreenShareRoomExpired,
   isTerminalScreenShareRoomFailure,
-  registerScreenShareRoom,
+  provisionScreenShareRoom,
   renewScreenShareRoom,
   revokeScreenShareRoom,
   revokeScreenShareRoomBeacon,
@@ -86,6 +85,7 @@ import {
 } from '../services/screenShare/shareRoomRegistration';
 import {
   forgetScreenShareSessionProof,
+  recallScreenShareSessionProof,
   rememberScreenShareSessionProof,
   resolveScreenSharePeerCredentials,
 } from '../services/screenShare/screenShareSessionProof';
@@ -758,19 +758,14 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
     // 观众链接也只在登记后才有意义（TTL 到期/撤销后不可再用）。
     let room = shareRoomRef.current;
     if (!room) {
-      const registration = await registerScreenShareRoom({ peerId: createScreenSharePeerId() });
+      const registration = await provisionScreenShareRoom();
       if (peerSessionTokenRef.current !== sessionToken) {
         if (registration.status === 'ok') void revokeScreenShareRoom(registration.room);
         return;
       }
       if (registration.status !== 'ok') {
         shareRoomFailureRef.current = registration;
-        logDebug(
-          'warn',
-          'Screen share room registration failed:',
-          registration.reason,
-          registration.retryAfterMs ?? '',
-        );
+        logDebug('warn', 'Screen share room registration failed:', registration.reason, registration.retryAfterMs ?? '');
         setIsPeerReady(false);
         // 服务端给了 Retry-After 就必须让用户等过它，否则点重试只是再吃一次 429。
         setShareRoomRetryAt(
@@ -796,6 +791,7 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
         return;
       }
       room = registration.room;
+      rememberScreenShareSessionProof(room, registration.sessionProof);
       shareRoomTimeoutsRef.current = 0;
       shareRoomFailureRef.current = null;
       shareRoomRef.current = room;
@@ -1533,7 +1529,10 @@ export const ScreenShare: React.FC<ScreenShareProps> = ({ onNotification, initia
   const renewShareRoomNow = useCallback(async () => {
     const currentRoom = shareRoomRef.current;
     if (!currentRoom) return;
-    const renewal = await renewScreenShareRoom(currentRoom);
+    const renewal = await renewScreenShareRoom(
+      currentRoom,
+      recallScreenShareSessionProof(currentRoom) ?? undefined,
+    );
     logDebug(
       renewal.ok ? 'log' : 'warn',
       'Screen share room renewal:',

@@ -153,6 +153,8 @@ const setupSenderHarness = async (page: import('@playwright/test').Page) => {
         default: FakePeer,
       }),
       // 口令服务在 vite preview 下不可用：用固定 6 位码替代。
+      // 创建口令现在要携会话 proof：preview 下无信令，注入固定合法 proof。
+      createSessionProofOverride: () => 'a'.repeat(64),
       createShareCodeOverride: ({ code }: { code?: string }) => ({
         code: code ?? '444444',
         expiresAt: Date.now() + 3_600_000,

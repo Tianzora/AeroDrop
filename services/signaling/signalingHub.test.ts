@@ -320,6 +320,44 @@ const sendFrame = (hub: Hub, socket: FakeSocket, frame: Record<string, unknown>)
 
 const hash = (char: string): string => char.repeat(64);
 
+const callShareCodeStore = (
+  created: Awaited<ReturnType<typeof createHub>>,
+  body: Record<string, unknown>
+): Promise<Response> =>
+  (created.hub as { fetch(request: Request): Promise<Response> }).fetch(
+    new Request('https://signaling.internal/internal/share-codes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  );
+
+/**
+ * 通过真实信令握手给 peerId 建立会话绑定，返回注册帧签发的 sessionProof ——
+ * 也就是创建口令时必须出示的归属证明。
+ */
+const establishShareCodeOwnership = async (
+  created: Awaited<ReturnType<typeof createHub>>,
+  peerId: string,
+  secretHashChar: string
+): Promise<string> => {
+  const accepted = await upgrade(
+    created.hub,
+    `peerId=${peerId}&sessionSecretHash=${hash(secretHashChar)}`,
+    '203.0.113.60'
+  );
+  assert.equal(accepted.status, 101);
+  await created.settle();
+  const registered = serverOf(accepted.webSocket).lastMessage() as {
+    type?: string;
+    sessionProof?: string;
+  } | null;
+  assert.equal(registered?.type, 'registered');
+  const sessionProof = registered?.sessionProof;
+  assert.match(sessionProof ?? '', /^[0-9a-f]{64}$/);
+  return sessionProof as string;
+};
+
 const readSlotRows = (
   db: DatabaseSync
 ): { slot_id: string; client_key: string; release_token: string; expires_at: number }[] =>
@@ -2010,43 +2048,95 @@ test('commit replace 的 shard 0 RPC 失败要记指标：静默失败会让名�
 });
 test('口令重登记撞车：旧活跃码必须原样保留，只有分配成功后才清理自己的旧码', async () => {
   const created = await createHub({ shardCount: '1' });
-  const call = (body: Record<string, unknown>): Promise<Response> =>
-    (created.hub as { fetch(request: Request): Promise<Response> }).fetch(
-      new Request('https://signaling.internal/internal/share-codes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-    );
 
   const hashA = 'a'.repeat(64);
-  const first = await call({ op: 'create', peerId: 'peer-code-owner', secretHash: hashA, code: '111111' });
+  const ownerProof = await establishShareCodeOwnership(created, 'peer-code-owner', 'a');
+  const intruderProof = await establishShareCodeOwnership(created, 'peer-code-intruder', 'b');
+
+  const first = await callShareCodeStore(created, {
+    op: 'create',
+    peerId: 'peer-code-owner',
+    secretHash: hashA,
+    code: '111111',
+    sessionProof: ownerProof,
+  });
   assert.equal(first.status, 200);
 
   // 另一个 peerId 抢同一张自定义码：必须 409，且不能把 owner 的码删掉。
-  const taken = await call({
+  const taken = await callShareCodeStore(created, {
     op: 'create',
     peerId: 'peer-code-intruder',
     secretHash: 'b'.repeat(64),
     code: '111111',
+    sessionProof: intruderProof,
   });
   assert.equal(taken.status, 409);
 
-  const ownerLookup = await call({ op: 'lookup', code: '111111' });
+  const ownerLookup = await callShareCodeStore(created, { op: 'lookup', code: '111111' });
   assert.equal(ownerLookup.status, 200, '撞车失败不能销毁别人的活跃码');
   const ownerBody = (await ownerLookup.json()) as { peerId?: string } | null;
   assert.equal(ownerBody?.peerId, 'peer-code-owner');
 
   // 同一 peerId 换码成功后才清理旧码：旧码应当失效，新码可用。
-  const second = await call({
+  const second = await callShareCodeStore(created, {
     op: 'create',
     peerId: 'peer-code-owner',
     secretHash: hashA,
     code: '222222',
+    sessionProof: ownerProof,
   });
   assert.equal(second.status, 200);
-  assert.equal((await call({ op: 'lookup', code: '111111' })).status, 404);
-  assert.equal((await call({ op: 'lookup', code: '222222' })).status, 200);
+  assert.equal((await callShareCodeStore(created, { op: 'lookup', code: '111111' })).status, 404);
+  assert.equal((await callShareCodeStore(created, { op: 'lookup', code: '222222' })).status, 200);
+});
+
+test('创建口令必须证明 peerId 归属：无 proof / 伪造 proof / 无绑定一律 403，合法会话正常创建', async () => {
+  const created = await createHub({ shardCount: '1' });
+  const ownerHash = 'c'.repeat(64);
+  const ownerProof = await establishShareCodeOwnership(created, 'peer-code-owner', 'c');
+
+  // 合法会话 + 当前 proof：正常创建。
+  const legit = await callShareCodeStore(created, {
+    op: 'create',
+    peerId: 'peer-code-owner',
+    secretHash: ownerHash,
+    code: '111111',
+    sessionProof: ownerProof,
+  });
+  assert.equal(legit.status, 200);
+
+  // 旧顺序：不带 proof 的同 peerId 创建（换码/续期）一律 403。
+  const noProof = await callShareCodeStore(created, {
+    op: 'create',
+    peerId: 'peer-code-owner',
+    secretHash: ownerHash,
+    code: '222222',
+  });
+  assert.equal(noProof.status, 403);
+
+  // 伪造 proof：格式合法但与绑定摘要不符，拒绝。
+  const forged = await callShareCodeStore(created, {
+    op: 'create',
+    peerId: 'peer-code-owner',
+    secretHash: 'd'.repeat(64),
+    sessionProof: 'e'.repeat(64),
+  });
+  assert.equal(forged.status, 403);
+
+  // 没有任何有效会话绑定的 peerId：即使 proof 格式合法也必须拒绝（攻击者抢注的窄窗口正是这条）。
+  const unbound = await callShareCodeStore(created, {
+    op: 'create',
+    peerId: 'peer-code-unbound',
+    secretHash: 'f'.repeat(64),
+    sessionProof: 'e'.repeat(64),
+  });
+  assert.equal(unbound.status, 403);
+
+  // 被拒的请求不能留下口令记录，也不能动到合法会话的已有口令。
+  assert.equal((await callShareCodeStore(created, { op: 'lookup', code: '222222' })).status, 404);
+  const ownerLookup = await callShareCodeStore(created, { op: 'lookup', code: '111111' });
+  assert.equal(ownerLookup.status, 200);
+  assert.equal(((await ownerLookup.json()) as { peerId?: string } | null)?.peerId, 'peer-code-owner');
 });
 
 test('offer 限流的 error 必须带上 retryAfterMs：客户端据此显示倒计时而不是「立刻可重试」', async () => {

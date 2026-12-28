@@ -1,7 +1,41 @@
 import { readFile } from 'node:fs/promises';
 import { createHmac, randomUUID } from 'node:crypto';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+// 创建口令要求证明 peerId 归属：先无口令注册一次信令拿到 registered.sessionProof，
+// 再携 proof 调 POST /api/share-code。这里直接在页面里开短命 WS 取证。
+const fetchSignalingSessionProof = (page: Page, peerId: string, secretHash: string) =>
+  page.evaluate(
+    ({ peerId, secretHash }) =>
+      new Promise<string>((resolve, reject) => {
+        const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const socket = new WebSocket(
+          `${scheme}//${location.host}/ws-signaling?peerId=${encodeURIComponent(peerId)}&sessionSecretHash=${secretHash}`
+        );
+        socket.onmessage = (event) => {
+          try {
+            const message = JSON.parse(String(event.data)) as {
+              type?: string;
+              sessionProof?: string;
+            };
+            if (message.type === 'registered' && typeof message.sessionProof === 'string') {
+              socket.close();
+              resolve(message.sessionProof);
+              return;
+            }
+            if (message.type === 'error') {
+              socket.close();
+              reject(new Error(`signaling rejected: ${String(event.data)}`));
+            }
+          } catch (error) {
+            reject(error);
+          }
+        };
+        socket.onerror = () => reject(new Error('signaling websocket error'));
+      }),
+    { peerId, secretHash }
+  );
 
 const FILE_BYTES = 2 * 1024 * 1024;
 
@@ -130,7 +164,7 @@ test('production Sender and Receiver transfer and download a 2 MiB file', async 
   }
 });
 
-test('defers a share-code revoke and resumes it within the grace window', async ({ request }) => {
+test('defers a share-code revoke and resumes it within the grace window', async ({ page, request }) => {
   // Worker 的分享接口只接受同源请求；Playwright 的 request 上下文默认不带 Origin。
   const origin = process.env.AERODROP_BASE_URL ?? 'http://127.0.0.1:8787';
   const headers = { Origin: origin };
@@ -138,9 +172,12 @@ test('defers a share-code revoke and resumes it within the grace window', async 
   const secret = `secret-${randomUUID()}`;
   const secretHash = createHmac('sha256', secret).update(peerId).digest('hex');
 
+  await page.goto('/');
+  const sessionProof = await fetchSignalingSessionProof(page, peerId, secretHash);
+
   const create = await request.post('/api/share-code', {
     headers,
-    data: { peerId, secretHash, ttlSeconds: 3600 },
+    data: { peerId, secretHash, ttlSeconds: 3600, sessionProof },
   });
   expect(create.status()).toBe(200);
   const { code } = (await create.json()) as { code: string };

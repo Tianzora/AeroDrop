@@ -9,6 +9,7 @@ import {
   registerScreenShareRoom,
   revokeScreenShareRoomBeacon,
 } from './shareRoomRegistration.ts';
+import { computeShareCodeSecretHash } from '../shareCodeRegistry.ts';
 
 import { CONNECTION_TIMINGS } from '../../constants/transfer.ts';
 
@@ -102,6 +103,30 @@ test('登记失败把服务端原因带出来：占用/限流/网络不能都塌
         assert.equal(result.message, '创建共享房间过于频繁，请稍后再试');
         assert.equal(result.retryAfterMs, 7_000);
       }
+    },
+  );
+});
+
+test('房号登记把 secret 派生的摘要与 sessionProof 原样带给创建接口', async () => {
+  const peerId = 'AERO-0123456789abcdef04';
+  const secret = 'e'.repeat(32);
+  const sessionProof = 'f'.repeat(64);
+  const secretHash = await computeShareCodeSecretHash(secret, peerId);
+
+  await withFetch(
+    async () =>
+      new Response(JSON.stringify({ code: '654321', expiresAt: 1234 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    async (calls) => {
+      const result = await registerScreenShareRoom({ peerId, secret, sessionProof });
+      assert.equal(result.status, 'ok');
+      assert.equal(calls.length, 1);
+      const body = JSON.parse(String(calls[0].init?.body)) as Record<string, unknown>;
+      assert.equal(body.peerId, peerId);
+      assert.equal(body.secretHash, secretHash);
+      assert.equal(body.sessionProof, sessionProof);
     },
   );
 });
