@@ -2216,3 +2216,119 @@ test('分片模式下口令回源抛错：同样 503，不得退化成无凭证�
   assert.equal(response.webSocket, null);
   assert.equal(created.sockets.length, 0);
 });
+
+// ---- 非法帧与已关闭 socket 的投递 ----
+
+test('webSocketMessage：JSON null 等非对象帧回 invalid-message，不得抛异常打断 DO', async () => {
+  const { hub } = await createHub();
+  const sender = serverOf((await upgrade(hub, 'peerId=AERO-NULLFRAME1', '203.0.113.60')).webSocket);
+  assert.equal(sender.lastMessage()?.type, 'registered');
+  const before = sender.sent.length;
+
+  for (const raw of ['null', '[]', '123', '"ping"']) {
+    await hub.webSocketMessage(sender as never, raw);
+    const frame = sender.lastMessage();
+    assert.equal(frame?.type, 'error', `非对象帧 ${raw} 必须得到 error 而不是抛异常`);
+    assert.equal(frame?.code, 'invalid-message');
+    assert.equal(closedCode(sender), undefined, '非法帧不应关闭连接');
+  }
+  assert.equal(sender.sent.length, before + 4);
+
+  // 连接仍可正常工作。
+  await sendFrame(hub, sender, { type: 'ping' });
+  assert.equal(sender.lastMessage()?.type, 'pong');
+});
+
+test('本地投递：目标 socket send 抛错时按未投递处理，发送方收到 peer-unavailable', async () => {
+  const { hub, settle } = await createHub();
+  const sender = serverOf((await upgrade(hub, 'peerId=AERO-DELIVERR1', '203.0.113.61')).webSocket);
+  const target = serverOf((await upgrade(hub, 'peerId=AERO-DELIVERR2', '203.0.113.61')).webSocket);
+  assert.equal(target.lastMessage()?.type, 'registered');
+  const before = sender.sent.length;
+
+  FakeSocket.failSend = (data) => data.includes('"candidate":"boom"');
+  try {
+    await sendFrame(hub, sender, {
+      type: 'ice-candidate',
+      targetPeerId: 'AERO-DELIVERR2',
+      connectionId: 'conn-boom',
+      kind: 'data',
+      candidate: 'boom',
+    });
+    await settle();
+  } finally {
+    FakeSocket.failSend = null;
+  }
+
+  assert.equal(sender.sent.length, before + 1, '投递失败不能静默吞掉');
+  const error = sender.lastMessage();
+  assert.equal(error?.type, 'error');
+  assert.equal(error?.code, 'peer-unavailable');
+  assert.equal(error?.connectionId, 'conn-boom');
+  assert.equal(error?.targetPeerId, 'AERO-DELIVERR2');
+});
+
+test('跨片接收端：目标 socket send 抛错时回 200 delivered:false，不把内部 fetch 打成 500', async () => {
+  const { hub } = await createHub();
+  const target = serverOf((await upgrade(hub, 'peerId=AERO-DELIVERR3', '203.0.113.62')).webSocket);
+  assert.equal(target.lastMessage()?.type, 'registered');
+
+  const deliver = () =>
+    hub.fetch(
+      new Request('https://signaling.internal/internal/deliver-signaling', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetPeerId: 'AERO-DELIVERR3',
+          message: JSON.stringify({ type: 'ice-candidate', candidate: 'boom' }),
+        }),
+      })
+    ) as unknown as Promise<FakeResponse>;
+
+  FakeSocket.failSend = (data) => data.includes('"candidate":"boom"');
+  try {
+    const response = await deliver();
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { delivered: false });
+  } finally {
+    FakeSocket.failSend = null;
+  }
+});
+
+test('会话名额拒绝帧发不出去时：升级仍以 101 + 4029 结束，不让异常逃出 fetch', async () => {
+  const { hub } = await createHub({ maxSessions: '1' });
+  const first = serverOf((await upgrade(hub, 'peerId=AERO-HUB2SEND01', '203.0.113.63')).webSocket);
+  assert.equal(first.lastMessage()?.type, 'registered');
+
+  FakeSocket.failSend = (data) => data.includes('"code":"rate-limited"');
+  let response: FakeResponse;
+  try {
+    response = await upgrade(hub, 'peerId=AERO-HUB2SEND02', '203.0.113.63');
+  } finally {
+    FakeSocket.failSend = null;
+  }
+  const secondServer = serverOf(response.webSocket);
+  assert.equal(response.status, 101);
+  assert.equal(closedCode(secondServer), 4029, '发帧失败不影响终态关闭');
+});
+
+test('会话冲突帧发不出去时：仍关闭 4010 并留下冲突遥测', async () => {
+  const { hub, metrics } = await createHub();
+  const owner = serverOf(
+    (await upgrade(hub, `peerId=AERO-CONFLICTS1&sessionSecretHash=${hash('a')}`, '203.0.113.64')).webSocket
+  );
+  assert.equal(owner.lastMessage()?.type, 'registered');
+
+  FakeSocket.failSend = (data) => data.includes('"code":"session-conflict"');
+  let attacker: FakeResponse;
+  try {
+    attacker = await upgrade(hub, 'peerId=AERO-CONFLICTS1', '203.0.113.65');
+  } finally {
+    FakeSocket.failSend = null;
+  }
+  const attackerServer = serverOf(attacker.webSocket);
+  assert.equal(attacker.status, 101);
+  assert.equal(closedCode(attackerServer), 4010);
+  assert.equal(owner.closed, null, '在位会话不受影响');
+  assert.ok(metrics().some((entry) => entry.event === 'signal_session_conflict'));
+});
