@@ -372,7 +372,31 @@ test.describe('screen share', () => {
       window.WebSocket = new Proxy(NativeWebSocket, {
         construct(target, args) {
           const url = String(args[0]);
-          if (!/\/ws-signaling/.test(url) || rejectedOnce) {
+          // 创建房号前必须先开一条只带 sessionSecretHash 的短命连接取 sessionProof；
+          // 这条取证连接要放行，被拒的应是随后真正带 code/token/proof 的信令连接。
+          const protocols = Array.isArray(args[1])
+            ? (args[1] as string[])
+            : typeof args[1] === 'string'
+              ? [args[1]]
+              : [];
+          const credentialProtocol = protocols.find((protocol) =>
+            protocol.startsWith('aerodrop.creds.v1.')
+          );
+          let carriesCode = false;
+          if (credentialProtocol) {
+            try {
+              const base64 = credentialProtocol
+                .slice('aerodrop.creds.v1.'.length)
+                .replace(/-/g, '+')
+                .replace(/_/g, '/');
+              const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+              const credentials = JSON.parse(atob(padded)) as { code?: unknown };
+              carriesCode = typeof credentials.code === 'string';
+            } catch {
+              carriesCode = false;
+            }
+          }
+          if (!/\/ws-signaling/.test(url) || !carriesCode || rejectedOnce) {
             return Reflect.construct(target, args);
           }
           rejectedOnce = true;
